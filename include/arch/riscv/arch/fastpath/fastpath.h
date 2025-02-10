@@ -51,6 +51,10 @@ static inline void FORCE_INLINE switchToThread_fp(tcb_t *thread, pte_t *vroot, p
     lazyFPURestore(thread);
 #endif
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    vcpu_switch(thread->tcbArch.tcbVCPU);
+#endif
+
     NODE_STATE(ksCurThread) = thread;
 }
 
