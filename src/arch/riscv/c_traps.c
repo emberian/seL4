@@ -110,8 +110,14 @@ void VISIBLE NORETURN c_handle_interrupt(void)
 void VISIBLE NORETURN c_handle_exception(void)
 {
     /* Any exception from S-mode is a kernel fault, not a user fault.
-     * Kernel faults should not exist, so print potential debug info and halt. */
+     * Kernel faults should not exist, so print potential debug info and halt.
+     * With the hypervisor extension, a trap taken from VS-mode also sets
+     * sstatus.SPP; hstatus.SPV tells it apart from a trap taken in HS-mode. */
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    if ((read_sstatus() & SSTATUS_SPP) && !(read_hstatus() & HSTATUS_SPV)) {
+#else
     if (read_sstatus() & SSTATUS_SPP) {
+#endif
 #ifdef CONFIG_DEBUG_BUILD
         printf("\n\nKERNEL ABORT (exception within s-mode)!\n");
         printf("scause: 0x%"SEL4_PRIx_word", stval: 0x%"SEL4_PRIx_word"\n",
