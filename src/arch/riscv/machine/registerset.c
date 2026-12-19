@@ -21,9 +21,15 @@ const register_t frameRegisters[] = {
     s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11,
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     /* seL4_UserContext's sstatus: the privilege of a thread with a vCPU, a
-     * frame register as AArch64's SPSR_EL1; see sanitiseRegister. Last, so
-     * that the sixteen frame words before it are those of a kernel without
-     * the hypervisor extension. */
+     * frame register as AArch64's SPSR_EL1; see sanitiseRegister. Unlike
+     * AArch64's, third there, it is last, so that the sixteen frame words
+     * before it are those of a kernel without the hypervisor extension.
+     * The exception and unknown-syscall messages do not carry it (AArch64's
+     * carry SPSR), so that a thread without a vCPU sees the messages of a
+     * kernel without the extension; a thread with a vCPU raises no unknown
+     * syscall (its ecalls are the guest's or vCPU faults), and a user
+     * exception only for a cause hedeleg leaves to the kernel that is
+     * neither a vCPU fault nor a guest-page fault. */
     SSTATUS,
 #endif
 };

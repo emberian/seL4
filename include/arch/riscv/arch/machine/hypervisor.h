@@ -366,7 +366,9 @@ static inline void hfence_gvma_vmid(word_t vmid)
  * thread's VSpace, which with the hypervisor extension is a G-stage table:
  * under every VMID, as the kernel without the extension invalidates under
  * every ASID at the same places. A guest's VS-stage translations do not
- * depend on the G-stage tables and stay. */
+ * depend on the G-stage tables and stay. Unlike AArch64, which invalidates
+ * the one VMID and address changed: this keeps the places and the extent of
+ * upstream RISC-V's SFENCE.VMA, at the cost of other VSpaces' entries. */
 static inline void userVSpaceFence(void)
 {
     hfence_gvma_all();

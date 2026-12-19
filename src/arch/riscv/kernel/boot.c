@@ -236,7 +236,9 @@ static BOOT_CODE bool_t try_init_kernel(
      * init_cpu() wrote. Without Sstc (or with menvcfg.STCE clear) a guest's
      * timer would need the kernel to multiplex it. With no VMID bits every
      * switch would need every translation invalidated, an invariant beside
-     * the one findFreeVMID() and vcpu_own_vs_stage() keep. */
+     * the one findFreeVMID() and vcpu_own_vs_stage() keep. AArch64 has
+     * neither check: every hart with EL2 has the generic timer's virtual
+     * timer, and VMIDs of 8 or 16 bits. */
     if (!(read_henvcfg() & HENVCFG_STCE)) {
         printf("ERROR: the hart does not provide Sstc (henvcfg.STCE)\n");
         return false;

@@ -147,6 +147,8 @@ block VMFault {
 }
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+-- Unlike the VCPUFault of AArch64, one word (HSR): the cause (scause) does not
+-- say which instruction trapped, and its bits (stval) are a second register.
 block VCPUFault {
     field   data                64
 

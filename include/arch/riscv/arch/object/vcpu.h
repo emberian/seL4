@@ -11,7 +11,13 @@
 
 /* A vCPU is the VS-level state of one guest hart. The guest's integer
  * registers, pc and privilege (VS or VU: sstatus.SPP) are the user context of
- * the thread it is bound to. */
+ * the thread it is bound to.
+ *
+ * Unlike AArch64's, a vCPU holds no interrupt-controller or timer state, and
+ * there is no InjectIRQ, AckVPPI, VGIC maintenance fault or VPPI event:
+ * without AIA a guest's interrupts are the VS-level bits of hvip, which its
+ * VMM sets by writing seL4_VCPUReg_SIP, and its timer is Sstc's vstimecmp,
+ * which raises the guest's STIP in hardware with no kernel involvement. */
 struct vcpu {
     struct tcb *vcpuTCB;
     word_t regs[seL4_VCPUReg_Num];

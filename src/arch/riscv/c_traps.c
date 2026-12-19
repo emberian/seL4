@@ -147,7 +147,9 @@ void VISIBLE NORETURN c_handle_exception(void)
             handleVCPUFault(scause);
         } else {
             /* In VU-mode without a vCPU these are instructions that are
-             * illegal in U-mode without H */
+             * illegal in U-mode without H. Unlike AArch64, where any thread
+             * receives a VCPUFault: a thread without a vCPU sees what a
+             * kernel without the hypervisor extension would report. */
             handleUserLevelFault(RISCVInstructionIllegal, 0);
         }
         break;

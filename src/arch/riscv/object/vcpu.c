@@ -120,6 +120,14 @@ static inline void vcpu_restore_reg_range(vcpu_t *vcpu, word_t start, word_t end
     }
 }
 
+/* The VS-level state a thread without a vCPU runs with.
+ *
+ * Unlike AArch64, where a disabled vCPU's registers may stay in the hardware
+ * (EL1 state does not act on EL0 under HCR.TGE) and vcpu_save saves them only
+ * when another vCPU needs the hardware, a vCPU here is saved in full and
+ * replaced by this state whenever it stops being active: a thread without a
+ * vCPU runs with V=1, so vsatp, vsstatus.FS, hedeleg, hideleg, hvip and
+ * vstimecmp all act on it. */
 static void vcpu_native(void)
 {
     write_hedeleg(0);
@@ -293,7 +301,9 @@ static word_t readVCPUReg(vcpu_t *vcpu, word_t field)
 static void writeVCPUReg(vcpu_t *vcpu, word_t field, word_t value)
 {
     /* SIE and SIP hold the VS-level interrupts only, in the guest's bit
-     * positions; the saved copy is what the hardware would hold. */
+     * positions; the saved copy is what the hardware would hold. Unlike
+     * AArch64, which stores any value: hvip and vsie are WARL, and a vCPU
+     * that is not loaded must read back what it would read once loaded. */
     if (field == seL4_VCPUReg_SIE || field == seL4_VCPUReg_SIP) {
         value = value & (HIP_VS_MASK >> 1);
     }

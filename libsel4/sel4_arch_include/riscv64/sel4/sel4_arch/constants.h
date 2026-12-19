@@ -76,7 +76,9 @@ typedef enum {
     seL4_VMFault_FSR,
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     /* the faulting instruction (htinst) of a guest page fault; appended so
-     * that the other fields keep their positions without H */
+     * that the other fields keep their positions without H. Unlike AArch64,
+     * whose FSR carries the syndrome of the access: scause holds only the
+     * cause, and the transformed instruction is a register of its own. */
     seL4_VMFault_Instruction,
 #endif
     seL4_VMFault_Length,

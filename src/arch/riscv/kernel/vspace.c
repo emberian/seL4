@@ -661,7 +661,10 @@ exception_t handleVMFault(tcb_t *thread, vm_fault_type_t vm_faultType)
 
     /* A thread without a vCPU runs in VU-mode with vsatp Bare, so its virtual
      * address is the guest-physical one and its translation faults are
-     * G-stage faults: report them as the access faults they are without H. */
+     * G-stage faults: report them as the access faults they are without H.
+     * Unlike AArch64, which reports a fault the same way for every thread:
+     * a thread without a vCPU sees what a kernel without the hypervisor
+     * extension would report. */
     if (thread->tcbArch.tcbVCPU == NULL) {
         switch (vm_faultType) {
         case RISCVLoadGuestPageFault:
