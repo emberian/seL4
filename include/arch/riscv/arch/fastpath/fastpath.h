@@ -73,6 +73,9 @@ static inline void mdb_node_ptr_set_mdbPrev_np(mdb_node_t *node_ptr, word_t mdbP
 static inline bool_t isValidVTableRoot_fp(cap_t vspace_root_cap)
 {
     return cap_capType_equals(vspace_root_cap, cap_page_table_cap) &&
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+           cap_page_table_cap_get_capPTIsVSpace(vspace_root_cap) &&
+#endif
            cap_page_table_cap_get_capPTIsMapped(vspace_root_cap);
 }
 

@@ -341,6 +341,14 @@ static inline void hfence_gvma_all(void)
     asm volatile("hfence.gvma x0, x0" ::: "memory");
 }
 
+/* Invalidate all VS-stage translations cached for the VMID in hgatp, which
+ * HFENCE.GVMA need not reach when the hart caches them apart from the
+ * G-stage. */
+static inline void hfence_vvma_all(void)
+{
+    asm volatile("hfence.vvma x0, x0" ::: "memory");
+}
+
 /* Order and invalidate translations of user mappings after a change to a
  * thread's VSpace, which with the hypervisor extension is a G-stage table,
  * cached under hgatp. */
@@ -351,7 +359,7 @@ static inline void userVSpaceFence(void)
 
 static inline void userASIDFlush(asid_t asid)
 {
-    /* setVSpaceRoot flushes on every hgatp write, so VMIDs are not relied on */
+    /* translations are not tagged by seL4 ASID: see setVSpaceRoot */
     hfence_gvma_all();
 }
 

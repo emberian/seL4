@@ -47,12 +47,7 @@
 #define seL4_VSpaceBits        seL4_PageTableBits
 #endif
 
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-/* Assume 14-bit VMID for the RISCV64 */
-#define seL4_NumASIDPoolsBits   5
-#else
 #define seL4_NumASIDPoolsBits   7
-#endif
 #define seL4_ASIDPoolIndexBits  9
 #define seL4_ASIDPoolBits       12
 
