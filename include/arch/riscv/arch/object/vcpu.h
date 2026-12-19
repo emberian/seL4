@@ -10,8 +10,9 @@
 #include <linker.h>
 
 /* A vCPU is the VS-level state of one guest hart. The guest's privilege
- * (VS or VU) is the bound thread's sstatus.SPP, part of the TCB like the
- * guest's integer registers. */
+ * (seL4_VCPUReg_PRIV: VS or VU) is held in the bound thread's sstatus.SPP,
+ * where the trap entry and exit keep it; in regs only while no thread is
+ * bound. */
 struct vcpu {
     struct tcb *vcpuTCB;
     word_t regs[seL4_VCPUReg_Num];

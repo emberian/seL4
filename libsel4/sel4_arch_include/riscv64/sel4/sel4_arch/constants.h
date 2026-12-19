@@ -154,7 +154,7 @@ typedef enum {
 
 /* A guest hart's supervisor state, as the guest sees it. The guest's
  * integer registers, pc and privilege (VS or VU) are those of the thread the
- * vCPU is bound to; binding (seL4_RISCV_VCPU_SetTCB) starts it in VS-mode. */
+ * vCPU is bound to; its privilege is seL4_VCPUReg_PRIV. */
 typedef enum {
     seL4_VCPUReg_SSTATUS = 0,   /* vsstatus */
     seL4_VCPUReg_SIE,           /* vsie: SSIE, STIE, SEIE (bits 1, 5, 9) */
@@ -172,6 +172,8 @@ typedef enum {
                                  * time + TIMEDELTA >= TIMECMP, or SIP.STIP */
     seL4_VCPUReg_TIMEDELTA,     /* htimedelta: the guest's time is the
                                  * hart's plus this */
+    seL4_VCPUReg_PRIV,          /* the guest hart's privilege: 1 in VS-mode,
+                                 * 0 in VU-mode; a new vCPU starts at 1 */
     seL4_VCPUReg_Num,
 } seL4_VCPUReg;
 

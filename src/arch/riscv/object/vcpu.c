@@ -190,6 +190,7 @@ void vcpu_init(vcpu_t *vcpu)
         vcpu->regs[i] = 0;
     }
     vcpu->regs[seL4_VCPUReg_TIMECMP] = ~(word_t)0;
+    vcpu->regs[seL4_VCPUReg_PRIV] = 1;
 }
 
 void vcpu_switch(vcpu_t *new)
@@ -229,6 +230,20 @@ void vcpu_finalise(vcpu_t *vcpu)
     }
 }
 
+static inline word_t vcpu_get_tcb_priv(tcb_t *tcb)
+{
+    return (getRegister(tcb, SSTATUS) & SSTATUS_SPP) ? 1 : 0;
+}
+
+static inline void vcpu_set_tcb_priv(tcb_t *tcb, word_t priv)
+{
+    word_t sstatus = getRegister(tcb, SSTATUS) & ~SSTATUS_SPP;
+    if (priv) {
+        sstatus |= SSTATUS_SPP;
+    }
+    setRegister(tcb, SSTATUS, sstatus);
+}
+
 void associateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb)
 {
     if (tcb->tcbArch.tcbVCPU) {
@@ -239,9 +254,8 @@ void associateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb)
     }
     tcb->tcbArch.tcbVCPU = vcpu;
     vcpu->vcpuTCB = tcb;
-    /* A bound thread resumes its guest in VS-mode: binding a vCPU is how the
-     * VMM starts or resets a guest hart. */
-    setRegister(tcb, SSTATUS, getRegister(tcb, SSTATUS) | SSTATUS_SPP);
+    /* The guest's privilege moves into the thread's sstatus.SPP. */
+    vcpu_set_tcb_priv(tcb, vcpu->regs[seL4_VCPUReg_PRIV]);
     if (tcb == NODE_STATE(ksCurThread)) {
         vcpu_switch(vcpu);
     }
@@ -257,13 +271,19 @@ void dissociateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb)
     }
     tcb->tcbArch.tcbVCPU = NULL;
     vcpu->vcpuTCB = NULL;
-    /* A thread without a vCPU runs in VU-mode only. */
-    setRegister(tcb, SSTATUS, getRegister(tcb, SSTATUS) & ~SSTATUS_SPP);
+    /* The guest's privilege stays with the vCPU; a thread without a vCPU
+     * runs in VU-mode only. */
+    vcpu->regs[seL4_VCPUReg_PRIV] = vcpu_get_tcb_priv(tcb);
+    vcpu_set_tcb_priv(tcb, 0);
 }
 
 static word_t readVCPUReg(vcpu_t *vcpu, word_t field)
 {
-    if (ARCH_NODE_STATE(riscvHSCurVCPU) == vcpu && ARCH_NODE_STATE(riscvHSVCPUActive)) {
+    if (field == seL4_VCPUReg_PRIV && vcpu->vcpuTCB != NULL) {
+        return vcpu_get_tcb_priv(vcpu->vcpuTCB);
+    }
+    if (field != seL4_VCPUReg_PRIV &&
+        ARCH_NODE_STATE(riscvHSCurVCPU) == vcpu && ARCH_NODE_STATE(riscvHSVCPUActive)) {
         return vcpu_hw_read_reg(field);
     }
     return vcpu->regs[field];
@@ -276,7 +296,13 @@ static void writeVCPUReg(vcpu_t *vcpu, word_t field, word_t value)
     if (field == seL4_VCPUReg_SIE || field == seL4_VCPUReg_SIP) {
         value = value & (HIP_VS_MASK >> 1);
     }
-    if (ARCH_NODE_STATE(riscvHSCurVCPU) == vcpu && ARCH_NODE_STATE(riscvHSVCPUActive)) {
+    if (field == seL4_VCPUReg_PRIV) {
+        if (vcpu->vcpuTCB != NULL) {
+            vcpu_set_tcb_priv(vcpu->vcpuTCB, value);
+        } else {
+            vcpu->regs[field] = value;
+        }
+    } else if (ARCH_NODE_STATE(riscvHSCurVCPU) == vcpu && ARCH_NODE_STATE(riscvHSVCPUActive)) {
         vcpu_hw_write_reg(field, value);
     } else {
         vcpu->regs[field] = value;
@@ -304,6 +330,12 @@ exception_t decodeVCPUWriteReg(cap_t cap, unsigned int length, word_t *buffer)
         userError("VCPUWriteReg: Invalid field 0x%lx.", (long)field);
         current_syscall_error.type = seL4_InvalidArgument;
         current_syscall_error.invalidArgumentNumber = 1;
+        return EXCEPTION_SYSCALL_ERROR;
+    }
+    if (field == seL4_VCPUReg_PRIV && value > 1) {
+        userError("VCPUWriteReg: privilege 0x%lx is neither VU (0) nor VS (1).", (long)value);
+        current_syscall_error.type = seL4_InvalidArgument;
+        current_syscall_error.invalidArgumentNumber = 2;
         return EXCEPTION_SYSCALL_ERROR;
     }
     setThreadState(NODE_STATE(ksCurThread), ThreadState_Restart);
