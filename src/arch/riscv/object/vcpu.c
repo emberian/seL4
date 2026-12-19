@@ -1,3 +1,7 @@
+#include <config.h>
+
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+
 /*
  * Copyright 2025, UNSW
  * Copyright 2026, ember arlynx
@@ -5,15 +9,10 @@
  * SPDX-License-Identifier: GPL-2.0-only
  */
 
-#include <config.h>
-
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-
 #include <arch/object/vcpu.h>
 #include <api/syscall.h>
 
-/*
- * The vCPU state machine follows the AArch64 hypervisor configuration's
+/* The vCPU state machine follows the AArch64 hypervisor configuration's
  * (src/arch/arm/object/vcpu.c): riscvHSCurVCPU is the vCPU whose state the
  * hardware holds or last held, riscvHSVCPUActive whether it is loaded.
  *
