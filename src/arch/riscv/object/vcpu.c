@@ -179,7 +179,9 @@ static inline void vcpu_native(void)
     write_hideleg(0);
     write_hvip(0);
 
-    write_vsstatus(0);
+    /* With V=1 both vsstatus.FS and sstatus.FS gate the FPU; a thread
+     * without a vCPU is gated by its own sstatus.FS alone. */
+    write_vsstatus(SSTATUS_FS_INITIAL);
     write_vstvec(0);
     write_vsscratch(0);
     write_vsepc(0);

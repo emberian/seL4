@@ -31,6 +31,9 @@ extern asid_pool_t *riscvKSASIDTable[nASIDPools];
 
 /* Kernel Page Tables */
 extern pte_t kernel_root_pageTable[BIT(PT_INDEX_BITS)] VISIBLE;
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+extern pte_t riscvKSNullGStageRoot[BIT(seL4_VSpaceBits - seL4_PageTableEntryBits)];
+#endif
 
 /* We need to introduce a level 1 page table in order to map OpenSBI into
    a separate 2MiB page to avoid a PMP exception */

@@ -29,6 +29,8 @@ pte_t kernel_image_level1_log_buffer_pt[BIT(PT_INDEX_BITS)] ALIGN_BSS(BIT(seL4_P
 
 SMP_STATE_DEFINE(core_map_t, coreMap);
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+/* An Sv39x4 root with no valid entry: hgatp for a thread without a VSpace */
+pte_t riscvKSNullGStageRoot[BIT(seL4_VSpaceBits - seL4_PageTableEntryBits)] ALIGN_BSS(BIT(seL4_VSpaceBits));
 UP_STATE_DEFINE(vcpu_t, *riscvHSCurVCPU);
 UP_STATE_DEFINE(bool_t, riscvHSVCPUActive);
 #endif

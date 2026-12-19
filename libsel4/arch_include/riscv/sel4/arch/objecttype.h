@@ -15,6 +15,8 @@ typedef enum _object {
     seL4_RISCV_PageTableObject,
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     seL4_RISCV_VCPUObject,
+    /* A G-stage (Sv39x4) root: seL4_VSpaceBits, aligned to its size */
+    seL4_RISCV_VSpaceObject,
 #endif
     seL4_ObjectTypeCount
 } seL4_ArchObjectType;

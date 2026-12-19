@@ -638,6 +638,31 @@ static inline uint32_t hlvxwu(word_t addr)
 
 #endif
 
+/* Order and invalidate translations of user mappings after a change to a
+ * thread's VSpace. Without the hypervisor extension a VSpace is the satp
+ * table; with it a VSpace is a G-stage table, cached under hgatp. */
+static inline void userVSpaceFence(void)
+{
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+#ifdef ENABLE_SMP_SUPPORT
+#error "RISC-V hypervisor support has no remote HFENCE.GVMA: SMP is not supported"
+#endif
+    asm volatile("fence w, rw\n\thfence.gvma" ::: "memory");
+#else
+    sfence();
+#endif
+}
+
+static inline void userASIDFlush(asid_t asid)
+{
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    /* setVSpaceRoot flushes on every hgatp write, so VMIDs are not relied on */
+    userVSpaceFence();
+#else
+    hwASIDFlush(asid);
+#endif
+}
+
 #if CONFIG_PT_LEVELS == 2
 #define SATP_MODE SATP_MODE_SV32
 #elif CONFIG_PT_LEVELS == 3

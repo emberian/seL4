@@ -40,25 +40,13 @@ block page_table_cap {
     padding                         9
 
     field       capType             5
-    padding                         19
+    padding                         18
+    -- set for a VSpace root object (seL4_VSpaceBits; with the hypervisor
+    -- extension a 16 KiB Sv39x4 G-stage root), clear for a page table
+    field       capPTIsVSpace       1
     field       capPTIsMapped       1
     field_high  capPTMappedAddress  39
 }
-
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
--- The size of root page table for stage-2 translation is
--- 16 KiB, so we add a new captype to reflect the difference.
-block s2_root_page_table_cap {
-    field       capPTMappedASID     16
-    field_high  capPTBasePtr        39
-    padding                         9
-
-    field       capType             5
-    padding                         19
-    field       capPTIsMapped       1
-    field_high  capPTMappedAddress  39
-}
-#endif
 
 -- Cap to the table of 2^6 ASID pools
 block asid_control_cap {
@@ -85,23 +73,6 @@ block vcpu_cap {
     field       capType         5
     field_high  capVCPUPtr      39
     padding                     20
-}
-
-block vmid_control_cap {
-    padding                     64
-
-    field   capType             5
-    padding                     59
-}
-
-
-block vmid_pool_cap {
-    padding                     64
-
-    field       capType         5
-    field       capVMIDBase     16
-    padding                     6
-    field_high  capVMIDPool     37
 }
 
 #endif
@@ -131,10 +102,7 @@ tagged_union cap capType {
     tag asid_control_cap    11
     tag asid_pool_cap       13
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    tag vcpu_cap                15
-    tag s2_root_page_table_cap  17
-    tag vmid_control_cap        19
-    tag vmid_pool_cap           21
+    tag vcpu_cap            15
 #endif
 }
 

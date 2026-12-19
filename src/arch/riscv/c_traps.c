@@ -143,7 +143,13 @@ void VISIBLE NORETURN c_handle_exception(void)
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     case RISCVEnvHypCall:
     case RISCVVirtualInstruction:
-        handleVCPUFault(scause);
+        if (NODE_STATE(ksCurThread)->tcbArch.tcbVCPU != NULL) {
+            handleVCPUFault(scause);
+        } else {
+            /* In VU-mode without a vCPU these are instructions that are
+             * illegal in U-mode without H */
+            handleUserLevelFault(RISCVInstructionIllegal, 0);
+        }
         break;
     case RISCVInstructionIllegal:
         handleUserLevelFault(scause, fetch_faulting_instruction(scause));

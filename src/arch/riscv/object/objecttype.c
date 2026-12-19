@@ -197,7 +197,7 @@ word_t Arch_getObjectSize(word_t t)
     case seL4_RISCV_4K_Page:
         return seL4_PageBits;
     case seL4_RISCV_PageTableObject:
-        return 14;
+        return seL4_PageTableBits;
     case seL4_RISCV_Mega_Page:
         return seL4_LargePageBits;
 #if CONFIG_PT_LEVELS > 2
@@ -211,6 +211,8 @@ word_t Arch_getObjectSize(word_t t)
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     case seL4_RISCV_VCPUObject:
         return VCPU_SIZE_BITS;
+    case seL4_RISCV_VSpaceObject:
+        return seL4_VSpaceBits;
 #endif
     default:
         fail("Invalid object type");
@@ -301,6 +303,7 @@ cap_t Arch_createObject(object_t t, void *regionBase, word_t userSize, bool_t
         return cap_page_table_cap_new(
                    asidInvalid,            /* capPTMappedASID    */
                    (word_t)regionBase,     /* capPTBasePtr       */
+                   0,                      /* capPTIsVSpace      */
                    0,                      /* capPTIsMapped      */
                    0                       /* capPTMappedAddress */
                );
@@ -309,6 +312,15 @@ cap_t Arch_createObject(object_t t, void *regionBase, word_t userSize, bool_t
     case seL4_RISCV_VCPUObject:
         vcpu_init(VCPU_PTR(regionBase));
         return cap_vcpu_cap_new(VCPU_REF(regionBase));
+
+    case seL4_RISCV_VSpaceObject:
+        return cap_page_table_cap_new(
+                   asidInvalid,            /* capPTMappedASID    */
+                   (word_t)regionBase,     /* capPTBasePtr       */
+                   1,                      /* capPTIsVSpace      */
+                   0,                      /* capPTIsMapped      */
+                   0                       /* capPTMappedAddress */
+               );
 #endif
     default:
         /*

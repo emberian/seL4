@@ -113,7 +113,7 @@ static inline word_t CONST cap_get_archCapSizeBits(cap_t cap)
         return pageBitsForSize(cap_frame_cap_get_capFSize(cap));
 
     case cap_page_table_cap:
-        return PT_SIZE_BITS;
+        return cap_page_table_cap_get_capPTIsVSpace(cap) ? seL4_VSpaceBits : PT_SIZE_BITS;
 
     case cap_asid_control_cap:
         return 0;

@@ -69,12 +69,14 @@
 
 typedef enum {
     seL4_VMFault_IP,
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    seL4_VMFault_Instruction,
-#endif
     seL4_VMFault_Addr,
     seL4_VMFault_PrefetchFault,
     seL4_VMFault_FSR,
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    /* the faulting instruction (htinst) of a guest page fault; appended so
+     * that the other fields keep their positions without H */
+    seL4_VMFault_Instruction,
+#endif
     seL4_VMFault_Length,
 } seL4_VMFault_Msg;
 
