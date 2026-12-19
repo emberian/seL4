@@ -36,16 +36,19 @@ word_t Arch_setMRs_fault(tcb_t *sender, tcb_t *receiver, word_t *receiveIPCBuffe
     switch (faultType) {
     case seL4_Fault_VMFault: {
         setMR(receiver, receiveIPCBuffer, seL4_VMFault_IP, getRestartPC(sender));
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-        setMR(receiver, receiveIPCBuffer, seL4_VMFault_Instruction,
-                seL4_Fault_VMFault_get_instruction(sender->tcbFault));
-#endif
         setMR(receiver, receiveIPCBuffer, seL4_VMFault_Addr,
               seL4_Fault_VMFault_get_address(sender->tcbFault));
         setMR(receiver, receiveIPCBuffer, seL4_VMFault_PrefetchFault,
               seL4_Fault_VMFault_get_instructionFault(sender->tcbFault));
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+        setMR(receiver, receiveIPCBuffer, seL4_VMFault_FSR,
+              seL4_Fault_VMFault_get_FSR(sender->tcbFault));
+        return setMR(receiver, receiveIPCBuffer, seL4_VMFault_Instruction,
+                     seL4_Fault_VMFault_get_instruction(sender->tcbFault));
+#else
         return setMR(receiver, receiveIPCBuffer, seL4_VMFault_FSR,
                      seL4_Fault_VMFault_get_FSR(sender->tcbFault));
+#endif
     }
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     case seL4_Fault_VCPUFault:
