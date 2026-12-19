@@ -124,6 +124,9 @@ typedef enum {
     seL4_TimeoutReply_s9,
     seL4_TimeoutReply_s10,
     seL4_TimeoutReply_s11,
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    seL4_TimeoutReply_SSTATUS,  /* where seL4_UserContext has it */
+#endif
     seL4_TimeoutReply_a0,
     seL4_TimeoutReply_a1,
     seL4_TimeoutReply_a2,

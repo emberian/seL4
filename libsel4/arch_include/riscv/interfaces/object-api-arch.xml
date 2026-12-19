@@ -25,6 +25,10 @@
             <member name="s9"/>
             <member name="s10"/>
             <member name="s11"/>
+            <!-- The last frame register with the hypervisor extension. -->
+            <member name="sstatus">
+                <condition><config var="CONFIG_RISCV_HYPERVISOR_SUPPORT"/></condition>
+            </member>
             <member name="a0"/>
             <member name="a1"/>
             <member name="a2"/>
@@ -41,11 +45,6 @@
             <member name="t5"/>
             <member name="t6"/>
             <member name="tp"/>
-            <!--
-                The following member is only conditionally selected
-                based on the hypervisor configuration.
-             -->
-            <member name="sstatus"/>
     </struct>
     <interface name="seL4_RISCV_PageTable" manual_name="Page Table" cap_description="Capability to the page table to invoke.">
         <method id="RISCVPageTableMap" name="Map" manual_label="pagetable_map">

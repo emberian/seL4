@@ -30,6 +30,9 @@
     </xsd:complexType>
 
     <xsd:complexType name="StructMemberType">
+        <xsd:sequence>
+            <xsd:element name="condition" type="Unary" minOccurs="0" maxOccurs="1"/>
+        </xsd:sequence>
         <xsd:attribute name="name" type="xsd:string" use="required" />
     </xsd:complexType>
 

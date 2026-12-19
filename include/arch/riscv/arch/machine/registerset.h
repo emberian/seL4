@@ -76,16 +76,20 @@ typedef uint8_t register_t;
 
 enum messageSizes {
     n_msgRegisters = 4,
-    n_frameRegisters = 16,
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    n_gpRegisters = 17,
+    n_frameRegisters = 17,
 #else
-    n_gpRegisters = 16,
+    n_frameRegisters = 16,
 #endif
+    n_gpRegisters = 16,
     n_exceptionMessage = 2,
     n_syscallMessage = 10,
 #ifdef CONFIG_KERNEL_MCS
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    n_timeoutMessage = 33,
+#else
     n_timeoutMessage = 32,
+#endif
 #endif
 };
 
@@ -165,6 +169,48 @@ static inline word_t CONST sanitiseRegister(register_t reg, word_t v, bool_t arc
     [seL4_UnknownSyscall_A6] = a6,\
 }
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+/* The reply to a timeout fault carries the frame registers with sstatus,
+ * then the gp registers, as seL4_UserContext has them: seL4_TimeoutReply_new
+ * copies a seL4_UserContext word by word. AArch64's carries SPSR_EL1 where its
+ * seL4_UserContext has it. */
+#define TIMEOUT_REPLY_MESSAGE \
+{\
+    [seL4_TimeoutReply_FaultIP] = FaultIP,\
+    [seL4_TimeoutReply_LR] = LR, \
+    [seL4_TimeoutReply_SP] = SP, \
+    [seL4_TimeoutReply_GP] = GP, \
+    [seL4_TimeoutReply_s0] = s0, \
+    [seL4_TimeoutReply_s1] = s1, \
+    [seL4_TimeoutReply_s2] = s2, \
+    [seL4_TimeoutReply_s3] = s3, \
+    [seL4_TimeoutReply_s4] = s4, \
+    [seL4_TimeoutReply_s5] = s5, \
+    [seL4_TimeoutReply_s6] = s6, \
+    [seL4_TimeoutReply_s7] = s7, \
+    [seL4_TimeoutReply_s8] = s8, \
+    [seL4_TimeoutReply_s9] = s9, \
+    [seL4_TimeoutReply_s10] = s10, \
+    [seL4_TimeoutReply_s11] = s11, \
+    [seL4_TimeoutReply_SSTATUS] = SSTATUS, \
+    [seL4_TimeoutReply_a0] = a0, \
+    [seL4_TimeoutReply_a1] = a1, \
+    [seL4_TimeoutReply_a2] = a2, \
+    [seL4_TimeoutReply_a3] = a3, \
+    [seL4_TimeoutReply_a4] = a4, \
+    [seL4_TimeoutReply_a5] = a5, \
+    [seL4_TimeoutReply_a6] = a6, \
+    [seL4_TimeoutReply_a7] = a7, \
+    [seL4_TimeoutReply_t0] = t0, \
+    [seL4_TimeoutReply_t1] = t1, \
+    [seL4_TimeoutReply_t2] = t2, \
+    [seL4_TimeoutReply_t3] = t3, \
+    [seL4_TimeoutReply_t4] = t4, \
+    [seL4_TimeoutReply_t5] = t5, \
+    [seL4_TimeoutReply_t6] = t6, \
+    [seL4_TimeoutReply_TP] = TP, \
+}
+#else
 #define TIMEOUT_REPLY_MESSAGE \
 {\
     [seL4_TimeoutReply_FaultIP] = FaultIP,\
@@ -200,6 +246,7 @@ static inline word_t CONST sanitiseRegister(register_t reg, word_t v, bool_t arc
     [seL4_TimeoutReply_t6] = t6, \
     [seL4_TimeoutReply_TP] = TP, \
 }
+#endif /* CONFIG_RISCV_HYPERVISOR_SUPPORT */
 
 #endif /* __ASSEMBLER__ */
 

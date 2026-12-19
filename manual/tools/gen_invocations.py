@@ -177,7 +177,8 @@ def gen_invocations(input_files, output_dir, args):
         os.remove(group_file_name)
 
     for input_file in input_files:
-        methods, _, api = syscall_stub_gen.parse_xml_file(input_file, types)
+        methods, _, api = syscall_stub_gen.parse_xml_file(input_file, types,
+                                                          syscall_stub_gen.generator_config(args))
 
         # dict mapping group id to list of prototypes
         prototypes = {}

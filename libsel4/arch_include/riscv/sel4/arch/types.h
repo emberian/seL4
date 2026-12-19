@@ -41,6 +41,15 @@ typedef struct seL4_UserContext_ {
     seL4_Word s10;
     seL4_Word s11;
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    /* The thread's sstatus, the last frame register (as AArch64's spsr is a
+     * frame register). A thread bound to a vCPU chooses its guest hart's
+     * privilege with SPP (bit 8): set for VS-mode, clear for VU-mode.
+     * Without a vCPU a thread runs in VU-mode and SPP reads as zero. The
+     * kernel sets every other bit. */
+    seL4_Word sstatus;
+#endif
+
     seL4_Word a0;
     seL4_Word a1;
     seL4_Word a2;
@@ -59,14 +68,6 @@ typedef struct seL4_UserContext_ {
     seL4_Word t6;
 
     seL4_Word tp;
-
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    /* The thread's sstatus. A thread bound to a vCPU chooses its guest
-     * hart's privilege with SPP (bit 8): set for VS-mode, clear for VU-mode.
-     * Without a vCPU a thread runs in VU-mode and SPP reads as zero. The
-     * kernel sets every other bit. */
-    seL4_Word sstatus;
-#endif
 } seL4_UserContext;
 
 typedef enum {

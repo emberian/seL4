@@ -19,6 +19,13 @@ compile_assert(
 const register_t frameRegisters[] = {
     FaultIP, ra, sp, gp,
     s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11,
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    /* seL4_UserContext's sstatus: the privilege of a thread with a vCPU, a
+     * frame register as AArch64's SPSR_EL1; see sanitiseRegister. Last, so
+     * that the sixteen frame words before it are those of a kernel without
+     * the hypervisor extension. */
+    SSTATUS,
+#endif
 };
 compile_assert(
     consistent_frame_registers,
@@ -29,11 +36,6 @@ const register_t gpRegisters[] = {
     a0, a1, a2, a3, a4, a5, a6, a7,
     t0, t1, t2, t3, t4, t5, t6,
     tp,
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    /* seL4_UserContext's sstatus: the privilege of a thread with a vCPU, as
-     * AArch64's SPSR; see sanitiseRegister */
-    SSTATUS,
-#endif
 };
 compile_assert(
     consistent_gp_registers,

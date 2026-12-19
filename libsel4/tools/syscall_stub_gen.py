@@ -43,7 +43,7 @@ import xml.dom.minidom
 from argparse import ArgumentParser
 import sys
 from functools import reduce
-from condition import condition_to_cpp
+from condition import condition_to_cpp, condition_to_bool
 from lxml import etree
 
 # Number of bits in a standard word
@@ -373,12 +373,25 @@ def init_arch_types(wordsize, args):
             CapType("seL4_RISCV_ASIDControl", wordsize),
             CapType("seL4_RISCV_ASIDPool", wordsize),
             CapType("seL4_RISCV_VCPU", wordsize),
-            # The user context has a status word with the hypervisor extension.
+            # The user context has a status word with the hypervisor extension
+            # (the last frame register).
             StructType("seL4_UserContext", wordsize * (33 if args.riscv_hypervisor else 32), wordsize),
         ]
     }
 
     return arch_types
+
+
+def generator_config(args):
+    """
+    The configuration values the generator is given, for the conditions it
+    decides itself: a struct member that is left out moves the words after it,
+    which no #if in the generated code can stand in for.
+    """
+    return {
+        "RISCV_HYPERVISOR_SUPPORT": args.riscv_hypervisor,
+    }
+
 
 # Retrieve a member list for a given struct type
 
@@ -844,7 +857,7 @@ def normalise_text(text):
     return "\n".join(reversed(list(stripped_tail)))
 
 
-def parse_xml_file(input_file, valid_types):
+def parse_xml_file(input_file, valid_types, config):
     """
     Parse an XML file containing method definitions.
     """
@@ -874,7 +887,11 @@ def parse_xml_file(input_file, valid_types):
         # We can't take all members because some objects (seL4_VCPUContext) have
         # a config-dependent size.
         num_struct_mems = int(struct_type.size_bits/struct_type.wordsize)
-        for members in list(struct.getElementsByTagName("member"))[0:num_struct_mems]:
+        # A member with a condition is there only in the configurations that
+        # satisfy it.
+        struct_mems = [member for member in struct.getElementsByTagName("member")
+                       if condition_to_bool(member.getElementsByTagName("condition"), config)]
+        for members in struct_mems[0:num_struct_mems]:
             member_name = members.getAttribute("name")
             _struct_members.append(member_name)
         structs.append((struct_name, _struct_members))
@@ -1013,7 +1030,7 @@ def generate_stub_file(arch, input_files, output_file, use_only_ipc_buffer, mcs,
     methods = []
     structs = []
     for infile in input_files:
-        method, struct, _ = parse_xml_file(infile, data_types + arch_types[arch])
+        method, struct, _ = parse_xml_file(infile, data_types + arch_types[arch], generator_config(args))
         methods += method
         structs += struct
 
