@@ -30,7 +30,9 @@
 #define CSR_HEDELEG     0x602
 #define CSR_HIDELEG     0x603
 #define CSR_HIE         0x604
+#define CSR_HTIMEDELTA  0x605
 #define CSR_HCOUNTEREN  0x606
+#define CSR_HENVCFG     0x60A
 #define CSR_HTVAL       0x643
 #define CSR_HVIP        0x645
 #define CSR_HTINST      0x64A
@@ -44,6 +46,7 @@
 #define CSR_VSEPC       0x241
 #define CSR_VSCAUSE     0x242
 #define CSR_VSTVAL      0x243
+#define CSR_VSTIMECMP   0x24D
 #define CSR_VSATP       0x280
 
 /* hstatus. SPV: the virtualisation mode an SRET returns to (set for every
@@ -57,6 +60,23 @@
 #define HSTATUS_VSXL_SHIFT  32
 #define HSTATUS_VSXL_64     2ul
 #define HSTATUS_BOOT        (HSTATUS_VTW | (HSTATUS_VSXL_64 << HSTATUS_VSXL_SHIFT))
+
+/* henvcfg. STCE (Sstc): a guest's stimecmp is vstimecmp, read and written
+ * without a trap, and VSTIP follows it; the kernel requires Sstc.
+ * CBZE, CBCFE: cbo.zero, cbo.clean and cbo.flush execute in the guest.
+ * CBIE = 01: cbo.inval executes as a flush, never as an invalidate, so a
+ * guest cannot discard dirty lines and read what memory held before (the
+ * kernel clears memory through the cache on retype).
+ * PBMTE, ADUE, FIOM stay clear: a guest cannot give its VS-stage mappings
+ * attributes other than the G-stage's (non-cacheable aliases would read
+ * memory around the cache, as above), and its VS-stage A/D bits are
+ * updated by its own software (Svade). Fields of extensions the hart does
+ * not implement are read-only zero. */
+#define HENVCFG_CBIE_FLUSH  (1ul << 4)
+#define HENVCFG_CBCFE       BIT(6)
+#define HENVCFG_CBZE        BIT(7)
+#define HENVCFG_STCE        BIT(63)
+#define HENVCFG_BOOT        (HENVCFG_STCE | HENVCFG_CBZE | HENVCFG_CBCFE | HENVCFG_CBIE_FLUSH)
 
 /* The VS-level interrupts: bits of hie, hip, hvip and hideleg. In the
  * guest's own view (vsie, vsip) each is one bit lower (SSIE/STIE/SEIE). */
@@ -117,6 +137,42 @@ static inline void write_hideleg(word_t v)
 static inline void write_hie(word_t v)
 {
     asm volatile("csrw "STRINGIFY(CSR_HIE)", %0" :: "r"(v));
+}
+
+static inline word_t read_henvcfg(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_HENVCFG) : "=r"(r));
+    return r;
+}
+
+static inline void write_henvcfg(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_HENVCFG)", %0" :: "r"(v));
+}
+
+static inline word_t read_htimedelta(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_HTIMEDELTA) : "=r"(r));
+    return r;
+}
+
+static inline void write_htimedelta(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_HTIMEDELTA)", %0" :: "r"(v));
+}
+
+static inline word_t read_vstimecmp(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_VSTIMECMP) : "=r"(r));
+    return r;
+}
+
+static inline void write_vstimecmp(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_VSTIMECMP)", %0" :: "r"(v));
 }
 
 static inline void write_hcounteren(word_t v)

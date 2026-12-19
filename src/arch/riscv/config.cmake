@@ -68,14 +68,6 @@ config_option(
   DEPENDS "KernelSel4ArchRiscV64"
 )
 
-config_string(
-  KernelRiscVNumVTimers RISCV_NUM_VTIMERS
-  "The number of virtual timers multiplexing the machine-mode timer"
-  DEFAULT 0
-  DEPENDS "KernelArchRiscV"
-  UNQUOTE
-)
-
 if(KernelSel4ArchRiscV32)
   set(KernelPTLevels 2 CACHE STRING "" FORCE)
 endif()

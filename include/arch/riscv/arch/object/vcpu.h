@@ -20,7 +20,7 @@ struct vcpu {
 typedef struct vcpu vcpu_t;
 compile_assert(vcpu_size_correct, sizeof(struct vcpu) <= BIT(VCPU_SIZE_BITS));
 
-BOOT_CODE void vcpu_boot_init(void);
+BOOT_CODE bool_t vcpu_boot_init(void);
 void vcpu_init(vcpu_t *vcpu);
 void vcpu_finalise(vcpu_t *vcpu);
 void associateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb);

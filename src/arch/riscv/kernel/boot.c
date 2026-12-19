@@ -132,8 +132,6 @@ BOOT_CODE static void init_cpu(void)
     initLocalIRQController();
 #ifndef CONFIG_KERNEL_MCS
     initTimer();
-#elif CONFIG_RISCV_NUM_VTIMERS > 0
-    initVTimer();
 #endif
 
     /* disable FPU access */
@@ -141,10 +139,6 @@ BOOT_CODE static void init_cpu(void)
 
 #ifdef CONFIG_HAVE_FPU
     init_fpu();
-#endif
-
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    vcpu_boot_init();
 #endif
 }
 
@@ -234,6 +228,12 @@ static BOOT_CODE bool_t try_init_kernel(
 
     /* initialise the CPU */
     init_cpu();
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    if (!vcpu_boot_init()) {
+        printf("ERROR: the hart cannot host guests as this kernel requires\n");
+        return false;
+    }
+#endif
 
     printf("Bootstrapping kernel\n");
 

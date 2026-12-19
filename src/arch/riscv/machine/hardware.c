@@ -50,87 +50,6 @@ BOOT_CODE void map_kernel_devices(void)
     }
 }
 
-#if CONFIG_RISCV_NUM_VTIMERS > 0
-#define VTIMER_MAX_CYCLES   0xffffffffffffffff
-#define NUM_VTIMERS     ((CONFIG_RISCV_NUM_VTIMERS + 1))
-
-struct vtimer {
-    uint64_t    cycles[NUM_VTIMERS];
-    uint64_t    next_cycles;
-    uint64_t    next;
-    PAD_TO_NEXT_CACHE_LN(sizeof(uint64_t) * (2 + NUM_VTIMERS));
-};
-static struct vtimer vtimers[CONFIG_MAX_NUM_NODES];
-
-#define KERNEL_PREEMPT_VTIMER 0
-
-void initVTimer(void)
-{
-    word_t core_id = CURRENT_CPU_INDEX();
-    for (int i = 0; i < NUM_VTIMERS; i++) {
-        vtimers[core_id].cycles[i] = VTIMER_MAX_CYCLES;
-    }
-    vtimers[core_id].next_cycles = VTIMER_MAX_CYCLES;
-    vtimers[core_id].next = NUM_VTIMERS;
-}
-
-void setVTimer(word_t vtimer, uint64_t cycles)
-{
-    word_t core_id = CURRENT_CPU_INDEX();
-    vtimers[core_id].cycles[vtimer] = cycles;
-    if (cycles < vtimers[core_id].next_cycles) {
-        vtimers[core_id].next = vtimer;
-        vtimers[core_id].next_cycles = cycles;
-    }
-
-    uint64_t target = vtimers[core_id].next_cycles;
-    if (vtimers[core_id].next_cycles != VTIMER_MAX_CYCLES) {
-        while (riscv_read_time() > target) {
-            target += 500;
-        }
-    }
-    sbi_set_timer(target);
-
-    return;
-}
-
-static irq_t handleVTimer(void)
-{
-    word_t core_id = CURRENT_CPU_INDEX();
-
-    assert(vtimers[core_id].next != NUM_VTIMERS);
-    irq_t irq = 0;
-    if (vtimers[core_id].next == KERNEL_PREEMPT_VTIMER) {
-        irq = KERNEL_TIMER_IRQ;
-    } else {
-        irq = KERNEL_TIMER_IRQ + core_id * CONFIG_RISCV_NUM_VTIMERS + vtimers[core_id].next;
-    }
-    vtimers[core_id].cycles[vtimers[core_id].next] = vtimers[core_id].next_cycles = VTIMER_MAX_CYCLES;
-
-    /* Now need to scan for the next to set */
-    for (int i = 0; i < NUM_VTIMERS; i++) {
-        if (vtimers[core_id].cycles[i] < vtimers[core_id].next_cycles) {
-            vtimers[core_id].next_cycles = vtimers[core_id].cycles[i];
-            vtimers[core_id].next = i;
-        }
-    }
-    if (vtimers[core_id].next_cycles == VTIMER_MAX_CYCLES) {
-        /* no next timer */
-        vtimers[core_id].next = NUM_VTIMERS;
-    }
-
-    uint64_t target = vtimers[core_id].next_cycles;
-    if (vtimers[core_id].next_cycles != VTIMER_MAX_CYCLES) {
-        while (riscv_read_time() > target) {
-            target += 500;
-        }
-    }
-    sbi_set_timer(target);
-    return irq;
-}
-
-#endif
-
 /*
  * The following assumes familiarity with RISC-V interrupt delivery and the PLIC.
  * See the RISC-V privileged specification v1.10 and the comment in
@@ -200,11 +119,7 @@ static inline irq_t getActiveIRQ(void)
         irq = ipi_get_irq();
 #endif
     } else if (sip & BIT(SIP_STIP)) {
-#if CONFIG_RISCV_NUM_VTIMERS > 0
-        irq = handleVTimer();
-#else
         irq = KERNEL_TIMER_IRQ;
-#endif
     } else {
         /* Seems none of the known sources has a pending interrupt. This can
          * happen if e.g. if another hart context has claimed the interrupt
@@ -272,11 +187,6 @@ static inline bool_t isIRQPending(void)
 static inline void maskInterrupt(bool_t disable, irq_t irq)
 {
     assert(IS_IRQ_VALID(irq));
-#if CONFIG_RISCV_NUM_VTIMERS > 0
-    if (irq >= INTERRUPT_VTIMER_START && irq <= INTERRUPT_VTIMER_END) {
-        return;
-    }
-#endif
     if (irq == KERNEL_TIMER_IRQ) {
         if (disable) {
             clear_sie_mask(BIT(SIE_STIE));
@@ -321,9 +231,6 @@ static inline void ackInterrupt(irq_t irq)
 #ifndef CONFIG_KERNEL_MCS
 void resetTimer(void)
 {
-#if CONFIG_RISCV_NUM_VTIMERS > 0
-    setVTimer(KERNEL_PREEMPT_VTIMER, riscv_read_time() + RESET_CYCLES);
-#else
     uint64_t target;
     // repeatedly try and set the timer in a loop as otherwise there is a race and we
     // may set a timeout in the past, resulting in it never getting triggered
@@ -331,7 +238,6 @@ void resetTimer(void)
         target = riscv_read_time() + RESET_CYCLES;
         sbi_set_timer(target);
     } while (riscv_read_time() > target);
-#endif
 }
 
 /**
@@ -339,12 +245,7 @@ void resetTimer(void)
  */
 BOOT_CODE void initTimer(void)
 {
-#if CONFIG_RISCV_NUM_VTIMERS > 0
-    initVTimer();
-    setVTimer(KERNEL_PREEMPT_VTIMER, riscv_read_time() + RESET_CYCLES);
-#else
     sbi_set_timer(riscv_read_time() + RESET_CYCLES);
-#endif
 }
 #endif /* !CONFIG_KERNEL_MCS */
 

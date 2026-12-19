@@ -51,6 +51,10 @@ static word_t vcpu_hw_read_reg(word_t reg_index)
         return read_scounteren();
     case seL4_VCPUReg_SENVCFG:
         return read_senvcfg();
+    case seL4_VCPUReg_TIMECMP:
+        return read_vstimecmp();
+    case seL4_VCPUReg_TIMEDELTA:
+        return read_htimedelta();
     default:
         fail("RISCV/HYP: register without a hardware copy");
     }
@@ -92,16 +96,15 @@ static void vcpu_hw_write_reg(word_t reg_index, word_t reg)
     case seL4_VCPUReg_SENVCFG:
         write_senvcfg(reg);
         break;
+    case seL4_VCPUReg_TIMECMP:
+        write_vstimecmp(reg);
+        break;
+    case seL4_VCPUReg_TIMEDELTA:
+        write_htimedelta(reg);
+        break;
     default:
         fail("RISCV/HYP: register without a hardware copy");
     }
-}
-
-/* The registers held in hardware while a vCPU is loaded: the range
- * seL4_VCPUReg_SSTATUS .. seL4_VCPUReg_SENVCFG. */
-static inline bool_t vcpu_reg_in_hardware(word_t field)
-{
-    return field <= seL4_VCPUReg_SENVCFG;
 }
 
 static inline void vcpu_save_reg_range(vcpu_t *vcpu, word_t start, word_t end)
@@ -141,6 +144,9 @@ static void vcpu_native(void)
     write_vsatp(0);
     write_scounteren(riscvKSNativeSCounterEn);
     write_senvcfg(riscvKSNativeSEnvCfg);
+    /* no guest timer: hip.VSTIP stays clear */
+    write_vstimecmp(~(word_t)0);
+    write_htimedelta(0);
 }
 
 static void vcpu_enable(vcpu_t *vcpu)
@@ -148,26 +154,34 @@ static void vcpu_enable(vcpu_t *vcpu)
     write_hedeleg(HEDELEG_VCPU);
     /* before vsie and hvip: vsie holds only the interrupts hideleg delegates */
     write_hideleg(HIDELEG_VCPU);
-    vcpu_restore_reg_range(vcpu, seL4_VCPUReg_SSTATUS, seL4_VCPUReg_SENVCFG);
+    vcpu_restore_reg_range(vcpu, seL4_VCPUReg_SSTATUS, seL4_VCPUReg_TIMEDELTA);
 }
 
 static void vcpu_disable(vcpu_t *vcpu)
 {
     if (vcpu != NULL) {
-        vcpu_save_reg_range(vcpu, seL4_VCPUReg_SSTATUS, seL4_VCPUReg_SENVCFG);
+        vcpu_save_reg_range(vcpu, seL4_VCPUReg_SSTATUS, seL4_VCPUReg_TIMEDELTA);
     }
     vcpu_native();
 }
 
-BOOT_CODE void vcpu_boot_init(void)
+BOOT_CODE bool_t vcpu_boot_init(void)
 {
     write_hstatus(HSTATUS_BOOT);
     write_hcounteren(HCOUNTEREN_BOOT);
+    write_henvcfg(HENVCFG_BOOT);
+    if (!(read_henvcfg() & HENVCFG_STCE)) {
+        /* Without Sstc (or with menvcfg.STCE clear) a guest's timer would
+         * need the kernel to multiplex it: not supported. */
+        printf("Hypervisor: the hart does not provide Sstc (henvcfg.STCE)\n");
+        return false;
+    }
     riscvKSNativeSCounterEn = read_scounteren();
     riscvKSNativeSEnvCfg = read_senvcfg();
     vcpu_native();
     ARCH_NODE_STATE(riscvHSCurVCPU) = NULL;
     ARCH_NODE_STATE(riscvHSVCPUActive) = false;
+    return true;
 }
 
 void vcpu_init(vcpu_t *vcpu)
@@ -176,6 +190,7 @@ void vcpu_init(vcpu_t *vcpu)
     for (word_t i = 0; i < seL4_VCPUReg_Num; i++) {
         vcpu->regs[i] = 0;
     }
+    vcpu->regs[seL4_VCPUReg_TIMECMP] = ~(word_t)0;
 }
 
 void vcpu_switch(vcpu_t *new)
@@ -249,8 +264,7 @@ void dissociateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb)
 
 static word_t readVCPUReg(vcpu_t *vcpu, word_t field)
 {
-    if (ARCH_NODE_STATE(riscvHSCurVCPU) == vcpu && ARCH_NODE_STATE(riscvHSVCPUActive) &&
-        vcpu_reg_in_hardware(field)) {
+    if (ARCH_NODE_STATE(riscvHSCurVCPU) == vcpu && ARCH_NODE_STATE(riscvHSVCPUActive)) {
         return vcpu_hw_read_reg(field);
     }
     return vcpu->regs[field];
@@ -263,13 +277,7 @@ static void writeVCPUReg(vcpu_t *vcpu, word_t field, word_t value)
     if (field == seL4_VCPUReg_SIE || field == seL4_VCPUReg_SIP) {
         value = value & (HIP_VS_MASK >> 1);
     }
-#if CONFIG_RISCV_NUM_VTIMERS > 0
-    if (field == seL4_VCPUReg_TIMER) {
-        setVTimer(1, value);
-    }
-#endif
-    if (ARCH_NODE_STATE(riscvHSCurVCPU) == vcpu && ARCH_NODE_STATE(riscvHSVCPUActive) &&
-        vcpu_reg_in_hardware(field)) {
+    if (ARCH_NODE_STATE(riscvHSCurVCPU) == vcpu && ARCH_NODE_STATE(riscvHSVCPUActive)) {
         vcpu_hw_write_reg(field, value);
     } else {
         vcpu->regs[field] = value;

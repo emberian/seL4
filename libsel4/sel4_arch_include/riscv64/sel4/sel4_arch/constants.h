@@ -157,19 +157,26 @@ typedef enum {
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 
+/* A guest hart's supervisor state, as the guest sees it. The guest's
+ * integer registers, pc and privilege (VS or VU) are those of the thread the
+ * vCPU is bound to; binding (seL4_RISCV_VCPU_SetTCB) starts it in VS-mode. */
 typedef enum {
-    seL4_VCPUReg_SSTATUS = 0,
-    seL4_VCPUReg_SIE,
-    seL4_VCPUReg_STVEC,
-    seL4_VCPUReg_SSCRATCH,
-    seL4_VCPUReg_SEPC,
-    seL4_VCPUReg_SCAUSE,
-    seL4_VCPUReg_STVAL,
-    seL4_VCPUReg_SIP,
-    seL4_VCPUReg_SATP,
-    seL4_VCPUReg_SCOUNTEREN,
-    seL4_VCPUReg_SENVCFG,
-    seL4_VCPUReg_TIMER,
+    seL4_VCPUReg_SSTATUS = 0,   /* vsstatus */
+    seL4_VCPUReg_SIE,           /* vsie: SSIE, STIE, SEIE (bits 1, 5, 9) */
+    seL4_VCPUReg_STVEC,         /* vstvec */
+    seL4_VCPUReg_SSCRATCH,      /* vsscratch */
+    seL4_VCPUReg_SEPC,          /* vsepc */
+    seL4_VCPUReg_SCAUSE,        /* vscause */
+    seL4_VCPUReg_STVAL,         /* vstval */
+    seL4_VCPUReg_SIP,           /* interrupts the VMM makes pending (hvip):
+                                 * SSIP, STIP, SEIP (bits 1, 5, 9) */
+    seL4_VCPUReg_SATP,          /* vsatp */
+    seL4_VCPUReg_SCOUNTEREN,    /* the guest's scounteren */
+    seL4_VCPUReg_SENVCFG,       /* the guest's senvcfg */
+    seL4_VCPUReg_TIMECMP,       /* vstimecmp (Sstc): the guest's STIP is
+                                 * time + TIMEDELTA >= TIMECMP, or SIP.STIP */
+    seL4_VCPUReg_TIMEDELTA,     /* htimedelta: the guest's time is the
+                                 * hart's plus this */
     seL4_VCPUReg_Num,
 } seL4_VCPUReg;
 
