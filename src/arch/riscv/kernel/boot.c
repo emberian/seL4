@@ -140,6 +140,9 @@ BOOT_CODE static void init_cpu(void)
 #ifdef CONFIG_HAVE_FPU
     init_fpu();
 #endif
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    vcpu_boot_init();
+#endif
 }
 
 /* This and only this function initialises the platform. It does NOT initialise any kernel state. */
@@ -229,8 +232,17 @@ static BOOT_CODE bool_t try_init_kernel(
     /* initialise the CPU */
     init_cpu();
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    if (!vcpu_boot_init()) {
-        printf("ERROR: the hart cannot host guests as this kernel requires\n");
+    /* What the hypervisor extension needs of the hart, read back from what
+     * init_cpu() wrote. Without Sstc (or with menvcfg.STCE clear) a guest's
+     * timer would need the kernel to multiplex it. With no VMID bits every
+     * switch would need every translation invalidated, an invariant beside
+     * the one findFreeVMID() and vcpu_own_vs_stage() keep. */
+    if (!(read_henvcfg() & HENVCFG_STCE)) {
+        printf("ERROR: the hart does not provide Sstc (henvcfg.STCE)\n");
+        return false;
+    }
+    if (riscvKSMaxVMID < vmidMin) {
+        printf("ERROR: the hart has no VMID bits (hgatp.VMID)\n");
         return false;
     }
 #endif

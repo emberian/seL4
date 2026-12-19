@@ -46,7 +46,7 @@ void unmapPage(vm_page_size_t page_size, asid_t asid, vptr_t vptr, pptr_t pptr);
 void deleteASID(asid_t asid, pte_t *vspace);
 void deleteASIDPool(asid_t asid_base, asid_pool_t *pool);
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-BOOT_CODE bool_t init_vmids(void);
+BOOT_CODE void init_vmids(void);
 asid_map_t findMapForASID(asid_t asid);
 hw_vmid_t getVMID(asid_t asid);
 bool_t CONST isVTableRoot(cap_t cap);

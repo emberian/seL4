@@ -20,7 +20,7 @@ struct vcpu {
 typedef struct vcpu vcpu_t;
 compile_assert(vcpu_size_correct, sizeof(struct vcpu) <= BIT(VCPU_SIZE_BITS));
 
-BOOT_CODE bool_t vcpu_boot_init(void);
+BOOT_CODE void vcpu_boot_init(void);
 void vcpu_init(vcpu_t *vcpu);
 void vcpu_finalise(vcpu_t *vcpu);
 void associateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb);
@@ -28,7 +28,7 @@ void dissociateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb);
 
 exception_t decodeRISCVVCPUInvocation(
     word_t label,
-    unsigned int length,
+    word_t length,
     cptr_t cptr,
     cte_t *slot,
     cap_t cap,
@@ -39,9 +39,9 @@ exception_t decodeRISCVVCPUInvocation(
 void vcpu_switch(vcpu_t *new);
 void vcpu_own_vs_stage(vcpu_t *vcpu, hw_vmid_t hw_vmid);
 
-exception_t decodeVCPUWriteReg(cap_t cap, unsigned int length, word_t *buffer);
-exception_t decodeVCPUReadReg(cap_t cap, unsigned int length, bool_t call, word_t *buffer);
-exception_t decodeVCPUSetTCB(cap_t cap, extra_caps_t extraCaps);
+exception_t decodeVCPUWriteReg(cap_t cap, word_t length, word_t *buffer);
+exception_t decodeVCPUReadReg(cap_t cap, word_t length, bool_t call, word_t *buffer);
+exception_t decodeVCPUSetTCB(cap_t cap);
 
 exception_t invokeVCPUWriteReg(vcpu_t *vcpu, word_t field, word_t value);
 exception_t invokeVCPUReadReg(vcpu_t *vcpu, word_t field, bool_t call);

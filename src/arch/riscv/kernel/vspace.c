@@ -341,8 +341,10 @@ BOOT_CODE void write_it_asid_pool(cap_t it_ap_cap, cap_t it_lvl1pt_cap)
 
 /* The hart's hgatp.VMID has VMIDLEN bits, between none and 14. Find the
  * largest VMID it holds, and leave nothing cached under any VMID the kernel
- * will use, which is what findFreeVMID() and vcpu_own_vs_stage() start from. */
-BOOT_CODE bool_t init_vmids(void)
+ * will use, which is what findFreeVMID() and vcpu_own_vs_stage() start from.
+ * A hart without VMID bits has riscvKSMaxVMID 0, and try_init_kernel stops
+ * the boot. */
+BOOT_CODE void init_vmids(void)
 {
     word_t max;
     hgatp_t hgatp;
@@ -350,12 +352,6 @@ BOOT_CODE bool_t init_vmids(void)
     write_hgatp(hgatp_new(SATP_MODE, MASK(14), 0).words[0]);
     hgatp.words[0] = read_hgatp();
     max = hgatp_get_vmid(hgatp);
-    if (max < vmidMin) {
-        /* One VMID for every VSpace would need every translation
-         * invalidated on every switch: not supported. */
-        printf("Hypervisor: the hart has no VMID bits (hgatp.VMID)\n");
-        return false;
-    }
     if (max > MASK(vmidBits)) {
         max = MASK(vmidBits);
     }
@@ -363,11 +359,10 @@ BOOT_CODE bool_t init_vmids(void)
 
     hfence_gvma_all();
     for (word_t vmid = 0; vmid <= max; vmid++) {
-        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), vmid);
+        setVSpaceRoot(kpptr_to_paddr(riscvKSGlobalUserVSpace), vmid);
         hfence_vvma_all();
     }
-    setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), vmidReserved);
-    return true;
+    setVSpaceRoot(kpptr_to_paddr(riscvKSGlobalUserVSpace), vmidReserved);
 }
 #else
 BOOT_CODE void write_it_asid_pool(cap_t it_ap_cap, cap_t it_lvl1pt_cap)
@@ -430,7 +425,7 @@ static void invalidateTranslationVMID(hw_vmid_t hw_vmid)
     word_t hgatp = read_hgatp();
 
     hfence_gvma_vmid(hw_vmid);
-    setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), hw_vmid);
+    setVSpaceRoot(kpptr_to_paddr(riscvKSGlobalUserVSpace), hw_vmid);
     hfence_vvma_all();
     write_hgatp(hgatp);
 }
@@ -970,7 +965,7 @@ void setVMRoot(tcb_t *tcb)
      * VSpace (see findFreeVMID()), so the empty root can be installed under
      * it without invalidating anything. */
     if (!isValidNativeRoot(threadRoot)) {
-        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), vmidReserved);
+        setVSpaceRoot(kpptr_to_paddr(riscvKSGlobalUserVSpace), vmidReserved);
         return;
     }
 
@@ -978,7 +973,7 @@ void setVMRoot(tcb_t *tcb)
     asid = cap_vspace_cap_get_capVSMappedASID(threadRoot);
     find_ret = findVSpaceForASID(asid);
     if (unlikely(find_ret.status != EXCEPTION_NONE || find_ret.vspace_root != vspaceRoot)) {
-        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), vmidReserved);
+        setVSpaceRoot(kpptr_to_paddr(riscvKSGlobalUserVSpace), vmidReserved);
         return;
     }
 

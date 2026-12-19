@@ -54,7 +54,7 @@
             <description>
                 Starting from the VSpace, map the page table object at any unpopulated level for the provided virtual address. If all paging structures and mappings are present for this virtual address, return an seL4_DeleteFirst error.
             </description>
-            <param dir="in" name="vspace" type="seL4_RISCV_PageTable">
+            <param dir="in" name="vspace" type="seL4_CPtr">
                 <description>VSpace to map the lower-level page table into.</description>
             </param>
             <param dir="in" name="vaddr" type="seL4_Word">
@@ -132,7 +132,7 @@
                 If the required paging structures are not present
                 this operation will fail, returning a seL4_FailedLookup error.
             </description>
-            <param dir="in" name="vspace" type="seL4_RISCV_PageTable">
+            <param dir="in" name="vspace" type="seL4_CPtr">
                 <description>VSpace to map the page into.</description>
             </param>
             <param dir="in" name="vaddr" type="seL4_Word">

@@ -164,28 +164,19 @@ static void vcpu_disable(vcpu_t *vcpu)
     vcpu_native();
 }
 
-BOOT_CODE bool_t vcpu_boot_init(void)
+BOOT_CODE void vcpu_boot_init(void)
 {
     write_hstatus(HSTATUS_BOOT);
     write_hcounteren(HCOUNTEREN_BOOT);
     write_henvcfg(HENVCFG_BOOT);
-    if (!(read_henvcfg() & HENVCFG_STCE)) {
-        /* Without Sstc (or with menvcfg.STCE clear) a guest's timer would
-         * need the kernel to multiplex it: not supported. */
-        printf("Hypervisor: the hart does not provide Sstc (henvcfg.STCE)\n");
-        return false;
-    }
     riscvKSNativeSCounterEn = read_scounteren();
     riscvKSNativeSEnvCfg = read_senvcfg();
     vcpu_native();
     ARCH_NODE_STATE(riscvHSCurVCPU) = NULL;
     ARCH_NODE_STATE(riscvHSVCPUActive) = false;
-    if (!init_vmids()) {
-        return false;
-    }
+    init_vmids();
     ARCH_NODE_STATE(riscvHSVSStageVCPU) = NULL;
     ARCH_NODE_STATE(riscvHSVSStageVMID) = vmidReserved;
-    return true;
 }
 
 void vcpu_init(vcpu_t *vcpu)
@@ -319,7 +310,7 @@ exception_t invokeVCPUWriteReg(vcpu_t *vcpu, word_t field, word_t value)
     return EXCEPTION_NONE;
 }
 
-exception_t decodeVCPUWriteReg(cap_t cap, unsigned int length, word_t *buffer)
+exception_t decodeVCPUWriteReg(cap_t cap, word_t length, word_t *buffer)
 {
     word_t field;
     word_t value;
@@ -356,7 +347,7 @@ exception_t invokeVCPUReadReg(vcpu_t *vcpu, word_t field, bool_t call)
     return EXCEPTION_NONE;
 }
 
-exception_t decodeVCPUReadReg(cap_t cap, unsigned int length, bool_t call, word_t *buffer)
+exception_t decodeVCPUReadReg(cap_t cap, word_t length, bool_t call, word_t *buffer)
 {
     word_t field;
     if (length < 1) {
@@ -385,15 +376,15 @@ exception_t invokeVCPUSetTCB(vcpu_t *vcpu, tcb_t *tcb)
     return EXCEPTION_NONE;
 }
 
-exception_t decodeVCPUSetTCB(cap_t cap, extra_caps_t extraCaps)
+exception_t decodeVCPUSetTCB(cap_t cap)
 {
     cap_t tcbCap;
-    if (extraCaps.excaprefs[0] == NULL) {
+    if (current_extra_caps.excaprefs[0] == NULL) {
         userError("VCPU SetTCB: Truncated message.");
         current_syscall_error.type = seL4_TruncatedMessage;
         return EXCEPTION_SYSCALL_ERROR;
     }
-    tcbCap = extraCaps.excaprefs[0]->cap;
+    tcbCap = current_extra_caps.excaprefs[0]->cap;
 
     if (cap_get_capType(tcbCap) != cap_thread_cap) {
         userError("TCB cap is not a TCB cap.");
@@ -407,7 +398,7 @@ exception_t decodeVCPUSetTCB(cap_t cap, extra_caps_t extraCaps)
 
 exception_t decodeRISCVVCPUInvocation(
     word_t label,
-    unsigned int length,
+    word_t length,
     cptr_t cptr,
     cte_t *slot,
     cap_t cap,
@@ -417,7 +408,7 @@ exception_t decodeRISCVVCPUInvocation(
 {
     switch (label) {
     case RISCVVCPUSetTCB:
-        return decodeVCPUSetTCB(cap, current_extra_caps);
+        return decodeVCPUSetTCB(cap);
     case RISCVVCPUReadReg:
         return decodeVCPUReadReg(cap, length, call, buffer);
     case RISCVVCPUWriteReg:
