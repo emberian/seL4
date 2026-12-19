@@ -121,7 +121,11 @@ void NORETURN fastpath_call(word_t cptr, word_t msgInfo)
 
 #ifdef CONFIG_ARCH_RISCV
     /* Need to test that the ASID is still valid */
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    asid_t asid = cap_vspace_cap_get_capVSMappedASID(newVTable);
+#else
     asid_t asid = cap_page_table_cap_get_capPTMappedASID(newVTable);
+#endif
     if (unlikely(findVSpaceForASID_fp(asid) != cap_pd)) {
         slowpath(SysCall);
     }
@@ -406,7 +410,11 @@ void NORETURN fastpath_reply_recv(word_t cptr, word_t msgInfo)
 
 #ifdef CONFIG_ARCH_RISCV
     /* Need to test that the ASID is still valid */
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    asid_t asid = cap_vspace_cap_get_capVSMappedASID(newVTable);
+#else
     asid_t asid = cap_page_table_cap_get_capPTMappedASID(newVTable);
+#endif
     if (unlikely(findVSpaceForASID_fp(asid) != cap_pd)) {
         slowpath(SysReplyRecv);
     }

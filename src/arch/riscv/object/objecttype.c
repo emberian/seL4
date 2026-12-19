@@ -19,6 +19,20 @@ deriveCap_ret_t Arch_deriveCap(cte_t *slot, cap_t cap)
 
     switch (cap_get_capType(cap)) {
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    case cap_vspace_cap:
+        if (cap_vspace_cap_get_capVSIsMapped(cap)) {
+            ret.cap = cap;
+            ret.status = EXCEPTION_NONE;
+        } else {
+            userError("Deriving a VSpace cap without an assigned ASID");
+            current_syscall_error.type = seL4_IllegalOperation;
+            ret.cap = cap_null_cap_new();
+            ret.status = EXCEPTION_SYSCALL_ERROR;
+        }
+        return ret;
+
+#endif
     case cap_page_table_cap:
         if (cap_page_table_cap_get_capPTIsMapped(cap)) {
             ret.cap = cap;
@@ -89,6 +103,21 @@ finaliseCap_ret_t Arch_finaliseCap(cap_t cap, bool_t final)
                       cap_frame_cap_get_capFBasePtr(cap));
         }
         break;
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    case cap_vspace_cap:
+        if (final && cap_vspace_cap_get_capVSIsMapped(cap)) {
+            deleteASID(cap_vspace_cap_get_capVSMappedASID(cap),
+                       PTE_PTR(cap_vspace_cap_get_capVSBasePtr(cap)));
+        }
+        break;
+    case cap_page_table_cap:
+        if (final && cap_page_table_cap_get_capPTIsMapped(cap)) {
+            unmapPageTable(cap_page_table_cap_get_capPTMappedASID(cap),
+                           cap_page_table_cap_get_capPTMappedAddress(cap),
+                           PTE_PTR(cap_page_table_cap_get_capPTBasePtr(cap)));
+        }
+        break;
+#else
     case cap_page_table_cap:
         if (final && cap_page_table_cap_get_capPTIsMapped(cap)) {
             /*
@@ -108,6 +137,7 @@ finaliseCap_ret_t Arch_finaliseCap(cap_t cap, bool_t final)
             }
         }
         break;
+#endif
     case cap_asid_pool_cap:
         if (final) {
             deleteASIDPool(
@@ -165,6 +195,13 @@ bool_t CONST Arch_sameRegionAs(cap_t cap_a, cap_t cap_b)
         break;
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    case cap_vspace_cap:
+        if (cap_get_capType(cap_b) == cap_vspace_cap) {
+            return cap_vspace_cap_get_capVSBasePtr(cap_a) ==
+                   cap_vspace_cap_get_capVSBasePtr(cap_b);
+        }
+        break;
+
     case cap_vcpu_cap:
         if (cap_get_capType(cap_b) == cap_vcpu_cap) {
             return cap_vcpu_cap_get_capVCPUPtr(cap_a) ==
@@ -300,12 +337,12 @@ cap_t Arch_createObject(object_t t, void *regionBase, word_t userSize, bool_t
     case seL4_RISCV_PageTableObject:
         /** AUXUPD: "(True, ptr_retyps 1
               (Ptr (ptr_val \<acute>regionBase) :: (pte_C[512]) ptr))" */
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+        /** GHOSTUPD: "(True, gs_new_pt_t NormalPT_T (ptr_val \<acute>regionBase))" */
+#endif
         return cap_page_table_cap_new(
                    asidInvalid,            /* capPTMappedASID    */
                    (word_t)regionBase,     /* capPTBasePtr       */
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-                   0,                      /* capPTIsVSpace      */
-#endif
                    0,                      /* capPTIsMapped      */
                    0                       /* capPTMappedAddress */
                );
@@ -316,12 +353,13 @@ cap_t Arch_createObject(object_t t, void *regionBase, word_t userSize, bool_t
         return cap_vcpu_cap_new(VCPU_REF(regionBase));
 
     case seL4_RISCV_VSpaceObject:
-        return cap_page_table_cap_new(
-                   asidInvalid,            /* capPTMappedASID    */
-                   (word_t)regionBase,     /* capPTBasePtr       */
-                   1,                      /* capPTIsVSpace      */
-                   0,                      /* capPTIsMapped      */
-                   0                       /* capPTMappedAddress */
+        /** AUXUPD: "(True, ptr_retyps 1
+              (Ptr (ptr_val \<acute>regionBase) :: (pte_C[vs_array_len]) ptr))" */
+        /** GHOSTUPD: "(True, gs_new_pt_t VSRootPT_T (ptr_val \<acute>regionBase))" */
+        return cap_vspace_cap_new(
+                   asidInvalid,            /* capVSMappedASID */
+                   (word_t)regionBase,     /* capVSBasePtr    */
+                   0                       /* capVSIsMapped   */
                );
 #endif
     default:

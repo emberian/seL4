@@ -35,7 +35,11 @@ NORETURN;
 
 /* Use macros to not break verification */
 #define endpoint_ptr_get_epQueue_tail_fp(ep_ptr) TCB_PTR(endpoint_ptr_get_epQueue_tail(ep_ptr))
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+#define cap_vtable_cap_get_vspace_root_fp(vtable_cap) PTE_PTR(cap_vspace_cap_get_capVSBasePtr(vtable_cap))
+#else
 #define cap_vtable_cap_get_vspace_root_fp(vtable_cap) PTE_PTR(cap_page_table_cap_get_capPTBasePtr(vtable_cap))
+#endif
 
 static inline void FORCE_INLINE switchToThread_fp(tcb_t *thread, pte_t *vroot, pte_t stored_hw_asid)
 {
@@ -72,11 +76,13 @@ static inline void mdb_node_ptr_set_mdbPrev_np(mdb_node_t *node_ptr, word_t mdbP
 
 static inline bool_t isValidVTableRoot_fp(cap_t vspace_root_cap)
 {
-    return cap_capType_equals(vspace_root_cap, cap_page_table_cap) &&
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-           cap_page_table_cap_get_capPTIsVSpace(vspace_root_cap) &&
-#endif
+    return cap_capType_equals(vspace_root_cap, cap_vspace_cap) &&
+           cap_vspace_cap_get_capVSIsMapped(vspace_root_cap);
+#else
+    return cap_capType_equals(vspace_root_cap, cap_page_table_cap) &&
            cap_page_table_cap_get_capPTIsMapped(vspace_root_cap);
+#endif
 }
 
 /* Fastpath version of findVSpaceForASID(). Returns NULL if the ASID does not resolve. */

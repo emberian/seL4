@@ -242,9 +242,6 @@ static BOOT_CODE cap_t create_it_pt_cap(cap_t vspace_cap, pptr_t pptr, vptr_t vp
     cap = cap_page_table_cap_new(
               asid,   /* capPTMappedASID      */
               pptr,   /* capPTBasePtr         */
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-              0,      /* capPTIsVSpace        */
-#endif
               1,      /* capPTIsMapped        */
               vptr    /* capPTMappedAddress   */
           );
@@ -276,16 +273,22 @@ BOOT_CODE cap_t create_it_address_space(cap_t root_cnode_cap, v_region_t it_v_re
     copyGlobalMappings(PTE_PTR(rootserver.vspace));
 #endif
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    lvl1pt_cap =
+        cap_vspace_cap_new(
+            IT_ASID,               /* capVSMappedASID */
+            (word_t) rootserver.vspace,  /* capVSBasePtr    */
+            1                      /* capVSIsMapped   */
+        );
+#else
     lvl1pt_cap =
         cap_page_table_cap_new(
             IT_ASID,               /* capPTMappedASID    */
             (word_t) rootserver.vspace,  /* capPTBasePtr       */
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-            1,                     /* capPTIsVSpace      */
-#endif
             1,                     /* capPTIsMapped      */
             (word_t) rootserver.vspace   /* capPTMappedAddress */
         );
+#endif
 
     seL4_SlotPos slot_pos_before = ndks_boot.slot_pos_cur;
     write_slot(SLOT_PTR(pptr_of_cap(root_cnode_cap), seL4_CapInitThreadVSpace), lvl1pt_cap);
@@ -555,13 +558,19 @@ static exception_t performASIDControlInvocation(void *frame, cte_t *slot, cte_t 
 static exception_t performASIDPoolInvocation(asid_t asid, asid_pool_t *poolPtr, cte_t *vspaceCapSlot)
 {
     cap_t cap = vspaceCapSlot->cap;
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    /* A VSpace is a G-stage table: it holds no kernel mappings. */
+    pte_t *regionBase = PTE_PTR(cap_vspace_cap_get_capVSBasePtr(cap));
+    cap = cap_vspace_cap_set_capVSMappedASID(cap, asid);
+    cap = cap_vspace_cap_set_capVSIsMapped(cap, 1);
+    vspaceCapSlot->cap = cap;
+#else
     pte_t *regionBase = PTE_PTR(cap_page_table_cap_get_capPTBasePtr(cap));
     cap = cap_page_table_cap_set_capPTMappedASID(cap, asid);
     cap = cap_page_table_cap_set_capPTMappedAddress(cap, 0);
     cap = cap_page_table_cap_set_capPTIsMapped(cap, 1);
     vspaceCapSlot->cap = cap;
 
-#ifndef CONFIG_RISCV_HYPERVISOR_SUPPORT
     copyGlobalMappings(regionBase);
 #endif
 
@@ -654,6 +663,52 @@ void unmapPage(vm_page_size_t page_size, asid_t asid, vptr_t vptr, pptr_t pptr)
     userVSpaceFence();
 }
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+bool_t CONST isVTableRoot(cap_t cap)
+{
+    return cap_get_capType(cap) == cap_vspace_cap;
+}
+
+bool_t CONST isValidNativeRoot(cap_t cap)
+{
+    return isVTableRoot(cap) &&
+           cap_vspace_cap_get_capVSIsMapped(cap);
+}
+
+bool_t CONST isValidVTableRoot(cap_t cap)
+{
+    return isValidNativeRoot(cap);
+}
+
+void setVMRoot(tcb_t *tcb)
+{
+    cap_t threadRoot;
+    asid_t asid;
+    pte_t *vspaceRoot;
+    findVSpaceForASID_ret_t find_ret;
+
+    threadRoot = TCB_PTR_CTE_PTR(tcb, tcbVTable)->cap;
+
+    vcpu_switch(tcb->tcbArch.tcbVCPU);
+
+    /* Without a valid VSpace: an empty G-stage root, on which every
+     * guest-physical access faults. */
+    if (!isValidNativeRoot(threadRoot)) {
+        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), 0);
+        return;
+    }
+
+    vspaceRoot = PTE_PTR(cap_vspace_cap_get_capVSBasePtr(threadRoot));
+    asid = cap_vspace_cap_get_capVSMappedASID(threadRoot);
+    find_ret = findVSpaceForASID(asid);
+    if (unlikely(find_ret.status != EXCEPTION_NONE || find_ret.vspace_root != vspaceRoot)) {
+        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), 0);
+        return;
+    }
+
+    setVSpaceRoot(addrFromPPtr(vspaceRoot), asid);
+}
+#else
 void setVMRoot(tcb_t *tcb)
 {
     cap_t threadRoot;
@@ -663,17 +718,8 @@ void setVMRoot(tcb_t *tcb)
 
     threadRoot = TCB_PTR_CTE_PTR(tcb, tcbVTable)->cap;
 
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    vcpu_switch(tcb->tcbArch.tcbVCPU);
-#endif
-
     if (cap_get_capType(threadRoot) != cap_page_table_cap) {
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-        /* An empty G-stage root: every guest-physical access faults. */
-        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), 0);
-#else
         setVSpaceRoot(kpptr_to_paddr(&kernel_root_pageTable), 0);
-#endif
         return;
     }
 
@@ -682,12 +728,7 @@ void setVMRoot(tcb_t *tcb)
     asid = cap_page_table_cap_get_capPTMappedASID(threadRoot);
     find_ret = findVSpaceForASID(asid);
     if (unlikely(find_ret.status != EXCEPTION_NONE || find_ret.vspace_root != lvl1pt)) {
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-        /* An empty G-stage root: every guest-physical access faults. */
-        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), 0);
-#else
         setVSpaceRoot(kpptr_to_paddr(&kernel_root_pageTable), 0);
-#endif
         return;
     }
 
@@ -697,11 +738,9 @@ void setVMRoot(tcb_t *tcb)
 bool_t CONST isValidVTableRoot(cap_t cap)
 {
     return (cap_get_capType(cap) == cap_page_table_cap &&
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-            cap_page_table_cap_get_capPTIsVSpace(cap) &&
-#endif
             cap_page_table_cap_get_capPTIsMapped(cap));
 }
+#endif
 
 exception_t checkValidIPCBuffer(vptr_t vptr, cap_t cap)
 {
@@ -785,6 +824,7 @@ static exception_t decodeRISCVPageTableInvocation(word_t label, word_t length,
             current_syscall_error.type = seL4_RevokeFirst;
             return EXCEPTION_SYSCALL_ERROR;
         }
+#ifndef CONFIG_RISCV_HYPERVISOR_SUPPORT
         /* Ensure that if the page table is mapped, it is not a top level table */
         if (likely(cap_page_table_cap_get_capPTIsMapped(cap))) {
             asid_t asid = cap_page_table_cap_get_capPTMappedASID(cap);
@@ -797,6 +837,7 @@ static exception_t decodeRISCVPageTableInvocation(word_t label, word_t length,
                 return EXCEPTION_SYSCALL_ERROR;
             }
         }
+#endif
 
         setThreadState(NODE_STATE(ksCurThread), ThreadState_Restart);
         return performPageTableInvocationUnmap(cap, cte);
@@ -819,18 +860,22 @@ static exception_t decodeRISCVPageTableInvocation(word_t label, word_t length,
         current_syscall_error.invalidCapNumber = 0;
         return EXCEPTION_SYSCALL_ERROR;
     }
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    if (unlikely(cap_page_table_cap_get_capPTIsVSpace(cap))) {
-        userError("RISCVPageTable: a VSpace root cannot be mapped as a page table.");
-        current_syscall_error.type = seL4_InvalidCapability;
-        current_syscall_error.invalidCapNumber = 0;
-        return EXCEPTION_SYSCALL_ERROR;
-    }
-#endif
 
     word_t vaddr = getSyscallArg(0, buffer);
     cap_t lvl1ptCap = current_extra_caps.excaprefs[0]->cap;
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    if (unlikely(!isValidNativeRoot(lvl1ptCap))) {
+        userError("RISCVPageTableMap: Invalid VSpace root.");
+        current_syscall_error.type = seL4_InvalidCapability;
+        current_syscall_error.invalidCapNumber = 1;
+
+        return EXCEPTION_SYSCALL_ERROR;
+    }
+
+    pte_t *lvl1pt = PTE_PTR(cap_vspace_cap_get_capVSBasePtr(lvl1ptCap));
+    asid_t asid = cap_vspace_cap_get_capVSMappedASID(lvl1ptCap);
+#else
     if (unlikely(cap_get_capType(lvl1ptCap) != cap_page_table_cap ||
                  cap_page_table_cap_get_capPTIsMapped(lvl1ptCap) == asidInvalid)) {
         userError("RISCVPageTableMap: Invalid top-level PageTable.");
@@ -842,6 +887,7 @@ static exception_t decodeRISCVPageTableInvocation(word_t label, word_t length,
 
     pte_t *lvl1pt = PTE_PTR(cap_page_table_cap_get_capPTBasePtr(lvl1ptCap));
     asid_t asid = cap_page_table_cap_get_capPTMappedASID(lvl1ptCap);
+#endif
 
     if (unlikely(vaddr >= USER_TOP)) {
         userError("RISCVPageTableMap: Virtual address cannot be in kernel window.");
@@ -921,6 +967,17 @@ static exception_t decodeRISCVFrameInvocation(word_t label, word_t length,
         vm_page_size_t frameSize = cap_frame_cap_get_capFSize(cap);
         vm_rights_t capVMRights = cap_frame_cap_get_capFVMRights(cap);
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+        if (unlikely(!isValidNativeRoot(lvl1ptCap))) {
+            userError("RISCVPageMap: Bad VSpace cap.");
+            current_syscall_error.type = seL4_InvalidCapability;
+            current_syscall_error.invalidCapNumber = 1;
+            return EXCEPTION_SYSCALL_ERROR;
+        }
+
+        pte_t *lvl1pt = PTE_PTR(cap_vspace_cap_get_capVSBasePtr(lvl1ptCap));
+        asid_t asid = cap_vspace_cap_get_capVSMappedASID(lvl1ptCap);
+#else
         if (unlikely(cap_get_capType(lvl1ptCap) != cap_page_table_cap ||
                      !cap_page_table_cap_get_capPTIsMapped(lvl1ptCap))) {
             userError("RISCVPageMap: Bad PageTable cap.");
@@ -931,6 +988,7 @@ static exception_t decodeRISCVFrameInvocation(word_t label, word_t length,
 
         pte_t *lvl1pt = PTE_PTR(cap_page_table_cap_get_capPTBasePtr(lvl1ptCap));
         asid_t asid = cap_page_table_cap_get_capPTMappedASID(lvl1ptCap);
+#endif
 
         findVSpaceForASID_ret_t find_ret = findVSpaceForASID(asid);
         if (unlikely(find_ret.status != EXCEPTION_NONE)) {
@@ -1039,6 +1097,14 @@ exception_t decodeRISCVMMUInvocation(word_t label, word_t length, cptr_t cptr,
 {
     switch (cap_get_capType(cap)) {
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    case cap_vspace_cap:
+        /* A VSpace root has no invocations of its own. */
+        userError("RISCVVSpace: Illegal operation.");
+        current_syscall_error.type = seL4_IllegalOperation;
+        return EXCEPTION_SYSCALL_ERROR;
+
+#endif
     case cap_page_table_cap:
         return decodeRISCVPageTableInvocation(label, length, cte, cap, buffer);
 
@@ -1140,12 +1206,13 @@ exception_t decodeRISCVMMUInvocation(word_t label, word_t length, cptr_t cptr,
         vspaceCapSlot = current_extra_caps.excaprefs[0];
         vspaceCap = vspaceCapSlot->cap;
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+        if (unlikely(!isVTableRoot(vspaceCap) || cap_vspace_cap_get_capVSIsMapped(vspaceCap))) {
+#else
         if (unlikely(
                 cap_get_capType(vspaceCap) != cap_page_table_cap ||
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-                !cap_page_table_cap_get_capPTIsVSpace(vspaceCap) ||
-#endif
                 cap_page_table_cap_get_capPTIsMapped(vspaceCap))) {
+#endif
             userError("RISCVASIDPool: Invalid vspace root.");
             current_syscall_error.type = seL4_InvalidCapability;
             current_syscall_error.invalidCapNumber = 1;

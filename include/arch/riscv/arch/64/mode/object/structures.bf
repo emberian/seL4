@@ -40,14 +40,7 @@ block page_table_cap {
     padding                         9
 
     field       capType             5
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    padding                         18
-    -- set for a VSpace root object (seL4_VSpaceBits: a 16 KiB Sv39x4 G-stage
-    -- root), clear for a page table
-    field       capPTIsVSpace       1
-#else
     padding                         19
-#endif
     field       capPTIsMapped       1
     field_high  capPTMappedAddress  39
 }
@@ -71,6 +64,17 @@ block asid_pool_cap {
 }
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+-- The root of a VSpace: a G-stage (Sv39x4) root table of seL4_VSpaceBits
+block vspace_cap {
+    field       capVSMappedASID     16
+    field_high  capVSBasePtr        39
+    padding                         9
+
+    field       capType             5
+    field       capVSIsMapped       1
+    padding                         58
+}
+
 block vcpu_cap {
     padding                     64
 
@@ -103,6 +107,9 @@ tagged_union cap capType {
     -- 5-bit tag arch caps
     tag frame_cap           1
     tag page_table_cap      3
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    tag vspace_cap          9
+#endif
     tag asid_control_cap    11
     tag asid_pool_cap       13
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT

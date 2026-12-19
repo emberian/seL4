@@ -33,7 +33,11 @@ static void obj_asidpool_print_attrs(cap_t asid_cap)
 void print_ipc_buffer_slot(tcb_t *tcb)
 {
     word_t vptr = tcb->tcbIPCBuffer;
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    asid_t asid = cap_vspace_cap_get_capVSMappedASID(TCB_PTR_CTE_PTR(tcb, tcbVTable)->cap);
+#else
     asid_t asid = cap_page_table_cap_get_capPTMappedASID(TCB_PTR_CTE_PTR(tcb, tcbVTable)->cap);
+#endif
     findVSpaceForASID_ret_t find_ret = findVSpaceForASID(asid);
 
     printf("ipc_buffer_slot: ");
@@ -124,6 +128,18 @@ static void cap_frame_print_attrs_vptr(word_t vptr, pte_t *lvl1pt)
 void print_cap_arch(cap_t cap)
 {
     switch (cap_get_capType(cap)) {
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    case cap_vspace_cap: {
+        asid_t asid = cap_vspace_cap_get_capVSMappedASID(cap);
+        void *root = (void *)cap_vspace_cap_get_capVSBasePtr(cap);
+        if (asid) {
+            printf("%p_pd (asid: %lu)\n", root, (long unsigned int)asid);
+        } else {
+            printf("%p_pd\n", root);
+        }
+        break;
+    }
+#endif
     case cap_page_table_cap: {
         asid_t asid = cap_page_table_cap_get_capPTMappedASID(cap);
         findVSpaceForASID_ret_t find_ret = findVSpaceForASID(asid);
@@ -175,6 +191,9 @@ void print_object_arch(cap_t cap)
     switch (cap_get_capType(cap)) {
     case cap_frame_cap:
     case cap_page_table_cap:
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    case cap_vspace_cap:
+#endif
         /* don't need to deal with these objects since they get handled from vtable */
         break;
 

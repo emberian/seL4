@@ -91,6 +91,9 @@ static inline bool_t CONST cap_get_archCapIsPhysical(cap_t cap)
         return true;
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    case cap_vspace_cap:
+        return true;
+
     case cap_vcpu_cap:
         return true;
 #endif
@@ -112,11 +115,6 @@ static inline word_t CONST cap_get_archCapSizeBits(cap_t cap)
         return pageBitsForSize(cap_frame_cap_get_capFSize(cap));
 
     case cap_page_table_cap:
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-        if (cap_page_table_cap_get_capPTIsVSpace(cap)) {
-            return seL4_VSpaceBits;
-        }
-#endif
         return PT_SIZE_BITS;
 
     case cap_asid_control_cap:
@@ -126,6 +124,9 @@ static inline word_t CONST cap_get_archCapSizeBits(cap_t cap)
         return seL4_ASIDPoolBits;
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    case cap_vspace_cap:
+        return seL4_VSpaceBits;
+
     case cap_vcpu_cap:
         return seL4_VCPUBits;
 #endif
@@ -158,6 +159,9 @@ static inline void *CONST cap_get_archCapPtr(cap_t cap)
         return ASID_POOL_PTR(cap_asid_pool_cap_get_capASIDPool(cap));
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    case cap_vspace_cap:
+        return PT_PTR(cap_vspace_cap_get_capVSBasePtr(cap));
+
     case cap_vcpu_cap:
         return VCPU_PTR(cap_vcpu_cap_get_capVCPUPtr(cap));
 #endif
