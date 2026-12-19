@@ -35,8 +35,7 @@ block page_table_cap {
     field_high  capPTBasePtr        20
     padding                         3
 
-    padding                         6
-    field       capPTIsVSpace       1
+    padding                         7
     field       capPTIsMapped       1
     field_high  capPTMappedAddress  20
     field       capType             4

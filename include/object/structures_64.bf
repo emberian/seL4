@@ -286,10 +286,10 @@ block UnknownSyscall {
 }
 
 block UserException {
-    field number          32
-    field code            32
+    padding               64
 
-    padding               60
+    field number          32
+    field code            28
     field seL4_FaultType  4
 }
 

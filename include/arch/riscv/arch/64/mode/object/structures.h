@@ -7,4 +7,6 @@
 
 #pragma once
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 #define VCPU_SIZE_BITS      seL4_VCPUBits
+#endif

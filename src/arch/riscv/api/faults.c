@@ -22,9 +22,11 @@ bool_t Arch_handleFaultReply(tcb_t *receiver, tcb_t *sender, word_t faultType)
     switch (faultType) {
     case seL4_Fault_VMFault:
         return true;
+
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     case seL4_Fault_VCPUFault:
         return true;
+
 #endif
     default:
         fail("Invalid fault");

@@ -97,7 +97,6 @@ static inline bool_t CONST cap_get_archCapIsPhysical(cap_t cap)
 
     default:
         /* unreachable */
-        assert(!"Unknown cap type");
         return false;
     }
 }
@@ -113,7 +112,12 @@ static inline word_t CONST cap_get_archCapSizeBits(cap_t cap)
         return pageBitsForSize(cap_frame_cap_get_capFSize(cap));
 
     case cap_page_table_cap:
-        return cap_page_table_cap_get_capPTIsVSpace(cap) ? seL4_VSpaceBits : PT_SIZE_BITS;
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+        if (cap_page_table_cap_get_capPTIsVSpace(cap)) {
+            return seL4_VSpaceBits;
+        }
+#endif
+        return PT_SIZE_BITS;
 
     case cap_asid_control_cap:
         return 0;

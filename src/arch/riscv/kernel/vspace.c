@@ -242,7 +242,9 @@ static BOOT_CODE cap_t create_it_pt_cap(cap_t vspace_cap, pptr_t pptr, vptr_t vp
     cap = cap_page_table_cap_new(
               asid,   /* capPTMappedASID      */
               pptr,   /* capPTBasePtr         */
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
               0,      /* capPTIsVSpace        */
+#endif
               1,      /* capPTIsMapped        */
               vptr    /* capPTMappedAddress   */
           );
@@ -267,9 +269,10 @@ BOOT_CODE cap_t create_it_address_space(cap_t root_cnode_cap, v_region_t it_v_re
     cap_t      lvl1pt_cap;
     vptr_t     pt_vptr;
 
-#ifndef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    /* With the hypervisor extension a thread's VSpace is a G-stage table and
-     * the kernel runs on its own satp, so the kernel window is not copied. */
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    /* A VSpace is a G-stage table and the kernel runs on its own satp, so
+     * the kernel window is not copied into it. */
+#else
     copyGlobalMappings(PTE_PTR(rootserver.vspace));
 #endif
 
@@ -277,7 +280,9 @@ BOOT_CODE cap_t create_it_address_space(cap_t root_cnode_cap, v_region_t it_v_re
         cap_page_table_cap_new(
             IT_ASID,               /* capPTMappedASID    */
             (word_t) rootserver.vspace,  /* capPTBasePtr       */
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
             1,                     /* capPTIsVSpace      */
+#endif
             1,                     /* capPTIsMapped      */
             (word_t) rootserver.vspace   /* capPTMappedAddress */
         );
@@ -311,7 +316,7 @@ BOOT_CODE cap_t create_it_address_space(cap_t root_cnode_cap, v_region_t it_v_re
 BOOT_CODE void activate_kernel_vspace(void)
 {
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    setKernelVSpaceRoot(kpptr_to_paddr(&kernel_root_pageTable), 0);
+    setKernelVSpaceRoot(kpptr_to_paddr(&kernel_root_pageTable));
 #else
     setVSpaceRoot(kpptr_to_paddr(&kernel_root_pageTable), 0);
 #endif
@@ -425,49 +430,14 @@ lookupPTSlot_ret_t lookupPTSlot(pte_t *lvl1pt, vptr_t vptr)
 }
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-/* We get the actual faulting instruction, so that the user-mode
- * VMM does not need to do nested page table walking.
- */
-uint32_t fetch_faulting_instruction(vm_fault_type_t type)
-{
-    word_t hstatus = read_hstatus();
-
-    if (((hstatus & HSTATUS_GVA) && (type == RISCVLoadGuestPageFault || type == RISCVStoreGuestPageFault)) ||
-        (hstatus & HSTATUS_SPV && type == RISCVInstructionIllegal)) {
-        word_t inst = 0;
-        inst = read_htinst();
-#if 0
-        word_t pc = getRestartPC(NODE_STATE(ksCurThread));
-        printf("type %d pc %lx %lx htval %lx\n", (int)type, pc, inst, read_htval());
-        asm volatile(
-                "li a5, 1\n\t"
-                "csrrs a4, "STRINGIFY(HSTATUS)", a5\n\t"
-                "lw %0, (%1)\n\t"
-                "csrw "STRINGIFY(HSTATUS)", a4\n\t"
-                : "=r"(inst)
-                : "r"(pc)
-                : "a4", "a5", "memory"
-                );
-#endif
-        return inst;
-    }
-
-    return 0;
-}
-#endif
-
 exception_t handleVMFault(tcb_t *thread, vm_fault_type_t vm_faultType)
 {
-    uint64_t addr;
+    word_t addr;
+    word_t gpa;
+    word_t instruction;
 
     addr = read_stval();
 
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    uint64_t stval = addr;
-    uint32_t instruction = 0;
-#endif
-
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     /* A thread without a vCPU runs in VU-mode with vsatp Bare, so its virtual
      * address is the guest-physical one and its translation faults are
      * G-stage faults: report them as the access faults they are without H. */
@@ -486,70 +456,65 @@ exception_t handleVMFault(tcb_t *thread, vm_fault_type_t vm_faultType)
             break;
         }
     }
-#endif
 
     switch (vm_faultType) {
-
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     case RISCVLoadPageFault:
     case RISCVLoadAccessFault:
-        current_fault = seL4_Fault_VMFault_new(addr, instruction, RISCVLoadAccessFault, false);
+        current_fault = seL4_Fault_VMFault_new(addr, 0, RISCVLoadAccessFault, false);
         return EXCEPTION_FAULT;
-
     case RISCVStorePageFault:
     case RISCVStoreAccessFault:
-        current_fault = seL4_Fault_VMFault_new(addr, instruction, RISCVStoreAccessFault, false);
+        current_fault = seL4_Fault_VMFault_new(addr, 0, RISCVStoreAccessFault, false);
         return EXCEPTION_FAULT;
-
     case RISCVInstructionPageFault:
     case RISCVInstructionAccessFault:
-        current_fault = seL4_Fault_VMFault_new(addr, instruction, RISCVInstructionAccessFault, true);
+        current_fault = seL4_Fault_VMFault_new(addr, 0, RISCVInstructionAccessFault, true);
         return EXCEPTION_FAULT;
 
-    /* For guest page fault, guest physical address faulted is used. */
+    /* A guest's G-stage fault: the address reported is the guest-physical
+     * one (htval holds it shifted right by 2, stval its low bits). htinst
+     * holds zero, the transformed load or store, or a pseudoinstruction when
+     * the faulting access was the implicit read or write of a VS-stage table
+     * entry (then the address is that entry's). */
     case RISCVLoadGuestPageFault:
-        addr = read_htval();
-        addr <<= 2;
-        addr |= (stval & 0x3);
-        instruction = fetch_faulting_instruction(vm_faultType);
-        current_fault = seL4_Fault_VMFault_new(addr, instruction, RISCVLoadGuestPageFault, false);
-        return EXCEPTION_FAULT;
-
     case RISCVStoreGuestPageFault:
-        addr = read_htval();
-        addr <<= 2;
-        addr |= (stval & 0x3);
-        instruction = fetch_faulting_instruction(vm_faultType);
-        current_fault = seL4_Fault_VMFault_new(addr, instruction, RISCVStoreGuestPageFault, false);
-        return EXCEPTION_FAULT;
-
     case RISCVInstructionGuestPageFault:
-        addr = read_htval();
-        addr <<= 2;
-        addr |= (stval & 0x3);
-        current_fault = seL4_Fault_VMFault_new(addr, instruction, RISCVInstructionGuestPageFault, true);
+        gpa = (read_htval() << 2) | (addr & 3);
+        instruction = read_htinst();
+        current_fault = seL4_Fault_VMFault_new(gpa, instruction, vm_faultType,
+                                               vm_faultType == RISCVInstructionGuestPageFault);
         return EXCEPTION_FAULT;
-#else
-    case RISCVLoadPageFault:
-    case RISCVLoadAccessFault:
-        current_fault = seL4_Fault_VMFault_new(addr, RISCVLoadAccessFault, false);
-        return EXCEPTION_FAULT;
-
-    case RISCVStorePageFault:
-    case RISCVStoreAccessFault:
-        current_fault = seL4_Fault_VMFault_new(addr, RISCVStoreAccessFault, false);
-        return EXCEPTION_FAULT;
-
-    case RISCVInstructionPageFault:
-    case RISCVInstructionAccessFault:
-        current_fault = seL4_Fault_VMFault_new(addr, RISCVInstructionAccessFault, true);
-        return EXCEPTION_FAULT;
-#endif
 
     default:
         fail("Invalid VM fault type");
     }
 }
+#else
+exception_t handleVMFault(tcb_t *thread, vm_fault_type_t vm_faultType)
+{
+    uint64_t addr;
+
+    addr = read_stval();
+
+    switch (vm_faultType) {
+    case RISCVLoadPageFault:
+    case RISCVLoadAccessFault:
+        current_fault = seL4_Fault_VMFault_new(addr, RISCVLoadAccessFault, false);
+        return EXCEPTION_FAULT;
+    case RISCVStorePageFault:
+    case RISCVStoreAccessFault:
+        current_fault = seL4_Fault_VMFault_new(addr, RISCVStoreAccessFault, false);
+        return EXCEPTION_FAULT;
+    case RISCVInstructionPageFault:
+    case RISCVInstructionAccessFault:
+        current_fault = seL4_Fault_VMFault_new(addr, RISCVInstructionAccessFault, true);
+        return EXCEPTION_FAULT;
+
+    default:
+        fail("Invalid VM fault type");
+    }
+}
+#endif
 
 void deleteASIDPool(asid_t asid_base, asid_pool_t *pool)
 {
@@ -689,18 +654,6 @@ void unmapPage(vm_page_size_t page_size, asid_t asid, vptr_t vptr, pptr_t pptr)
     userVSpaceFence();
 }
 
-/* The root a thread without a valid VSpace runs on: without the hypervisor
- * extension the kernel's own table (no user mappings); with it an empty
- * 16 KiB G-stage root, so every guest-physical access faults. */
-static void setNullVSpaceRoot(void)
-{
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), 0);
-#else
-    setVSpaceRoot(kpptr_to_paddr(&kernel_root_pageTable), 0);
-#endif
-}
-
 void setVMRoot(tcb_t *tcb)
 {
     cap_t threadRoot;
@@ -715,7 +668,12 @@ void setVMRoot(tcb_t *tcb)
 #endif
 
     if (cap_get_capType(threadRoot) != cap_page_table_cap) {
-        setNullVSpaceRoot();
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+        /* An empty G-stage root: every guest-physical access faults. */
+        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), 0);
+#else
+        setVSpaceRoot(kpptr_to_paddr(&kernel_root_pageTable), 0);
+#endif
         return;
     }
 
@@ -724,7 +682,12 @@ void setVMRoot(tcb_t *tcb)
     asid = cap_page_table_cap_get_capPTMappedASID(threadRoot);
     find_ret = findVSpaceForASID(asid);
     if (unlikely(find_ret.status != EXCEPTION_NONE || find_ret.vspace_root != lvl1pt)) {
-        setNullVSpaceRoot();
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+        /* An empty G-stage root: every guest-physical access faults. */
+        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), 0);
+#else
+        setVSpaceRoot(kpptr_to_paddr(&kernel_root_pageTable), 0);
+#endif
         return;
     }
 

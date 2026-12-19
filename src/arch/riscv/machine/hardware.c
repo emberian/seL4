@@ -50,26 +50,6 @@ BOOT_CODE void map_kernel_devices(void)
     }
 }
 
-static inline uint64_t get_cycles(void)
-#if __riscv_xlen == 32
-{
-    uint32_t nH, nL;
-    asm volatile(
-        "rdtimeh %0\n"
-        "rdtime  %1\n"
-        : "=r"(nH), "=r"(nL));
-    return ((uint64_t)((uint64_t) nH << 32)) | (nL);
-}
-#else
-{
-    uint64_t n;
-    asm volatile(
-        "rdtime %0"
-        : "=r"(n));
-    return n;
-}
-#endif
-
 #if CONFIG_RISCV_NUM_VTIMERS > 0
 #define VTIMER_MAX_CYCLES   0xffffffffffffffff
 #define NUM_VTIMERS     ((CONFIG_RISCV_NUM_VTIMERS + 1))
@@ -105,7 +85,7 @@ void setVTimer(word_t vtimer, uint64_t cycles)
 
     uint64_t target = vtimers[core_id].next_cycles;
     if (vtimers[core_id].next_cycles != VTIMER_MAX_CYCLES) {
-        while (get_cycles() > target) {
+        while (riscv_read_time() > target) {
             target += 500;
         }
     }
@@ -141,7 +121,7 @@ static irq_t handleVTimer(void)
 
     uint64_t target = vtimers[core_id].next_cycles;
     if (vtimers[core_id].next_cycles != VTIMER_MAX_CYCLES) {
-        while (get_cycles() > target) {
+        while (riscv_read_time() > target) {
             target += 500;
         }
     }
@@ -197,17 +177,11 @@ static inline irq_t getActiveIRQ(void)
         return irq;
     }
 
-    /* No interrupt currently active, find a new one from the sources. */
+    /* No interrupt currently active, find a new one from the sources. The
+     * priorities are: external -> software -> timer.
+     */
     word_t sip = read_sip();
-    if (sip & BIT(SIP_STIP)) {
-#if CONFIG_RISCV_NUM_VTIMERS > 0
-        irq = handleVTimer();
-#else
-        irq = KERNEL_TIMER_IRQ;
-#endif
-    } else if (sip & BIT(SIP_SSIP)) {
-        irq = ipi_get_irq();
-    } else if (sip & BIT(SIP_SEIP)) {
+    if (sip & BIT(SIP_SEIP)) {
         /* Even if we say an external interrupt is pending, the PLIC may not
          * return any pending interrupt here in some corner cases. A level
          * triggered interrupt might have been deasserted again or another hard
@@ -229,7 +203,6 @@ static inline irq_t getActiveIRQ(void)
 #if CONFIG_RISCV_NUM_VTIMERS > 0
         irq = handleVTimer();
 #else
-        // Supervisor timer interrupt
         irq = KERNEL_TIMER_IRQ;
 #endif
     } else {
@@ -281,7 +254,7 @@ void setIRQTrigger(irq_t irq, bool_t edge_triggered)
 static inline bool_t isIRQPending(void)
 {
     word_t sip = read_sip();
-    return (sip & (BIT(SIP_SSIP) | BIT(SIP_STIP) | BIT(SIP_SEIP)));
+    return (sip & (BIT(SIP_STIP) | BIT(SIP_SEIP)));
 }
 
 /**
@@ -300,9 +273,10 @@ static inline void maskInterrupt(bool_t disable, irq_t irq)
 {
     assert(IS_IRQ_VALID(irq));
 #if CONFIG_RISCV_NUM_VTIMERS > 0
-    if (irq >= INTERRUPT_VTIMER_START && irq <= INTERRUPT_VTIMER_END) return;
+    if (irq >= INTERRUPT_VTIMER_START && irq <= INTERRUPT_VTIMER_END) {
+        return;
+    }
 #endif
-
     if (irq == KERNEL_TIMER_IRQ) {
         if (disable) {
             clear_sie_mask(BIT(SIE_STIE));
@@ -340,7 +314,6 @@ static inline void ackInterrupt(irq_t irq)
 #ifdef ENABLE_SMP_SUPPORT
     if (irq == irq_reschedule_ipi || irq == irq_remote_call_ipi) {
         ipi_clear_irq(irq);
-        sbi_clear_ipi();
     }
 #endif
 }
@@ -348,16 +321,16 @@ static inline void ackInterrupt(irq_t irq)
 #ifndef CONFIG_KERNEL_MCS
 void resetTimer(void)
 {
-    uint64_t target = get_cycles() + RESET_CYCLES;
+#if CONFIG_RISCV_NUM_VTIMERS > 0
+    setVTimer(KERNEL_PREEMPT_VTIMER, riscv_read_time() + RESET_CYCLES);
+#else
+    uint64_t target;
     // repeatedly try and set the timer in a loop as otherwise there is a race and we
     // may set a timeout in the past, resulting in it never getting triggered
-#if CONFIG_RISCV_NUM_VTIMERS > 0
-        setVTimer(KERNEL_PREEMPT_VTIMER, target);
-#else
     do {
-        target = get_cycles() + RESET_CYCLES;
+        target = riscv_read_time() + RESET_CYCLES;
         sbi_set_timer(target);
-    } while (get_cycles() > target);
+    } while (riscv_read_time() > target);
 #endif
 }
 
@@ -368,9 +341,9 @@ BOOT_CODE void initTimer(void)
 {
 #if CONFIG_RISCV_NUM_VTIMERS > 0
     initVTimer();
-    setVTimer(KERNEL_PREEMPT_VTIMER, get_cycles() + RESET_CYCLES);
+    setVTimer(KERNEL_PREEMPT_VTIMER, riscv_read_time() + RESET_CYCLES);
 #else
-    sbi_set_timer(get_cycles() + RESET_CYCLES);
+    sbi_set_timer(riscv_read_time() + RESET_CYCLES);
 #endif
 }
 #endif /* !CONFIG_KERNEL_MCS */

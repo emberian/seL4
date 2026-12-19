@@ -9,7 +9,6 @@
 #pragma once
 
 #ifndef __ASSEMBLER__
-#include <config.h>
 #include <arch/types.h>
 #include <arch/object/structures.h>
 #include <arch/machine/hardware.h>
@@ -196,23 +195,11 @@ static inline word_t read_sstatus(void)
     return temp;
 }
 
-/** MODIFIES: */
-/** DONT_TRANSLATE */
-static inline void write_sstatus(word_t value)
-{
-    asm volatile("csrw sstatus, %0" :: "r"(value));
-}
-
 static inline word_t read_sip(void)
 {
     word_t temp;
     asm volatile("csrr %0, sip" : "=r"(temp));
     return temp;
-}
-
-static inline void write_sip(word_t value)
-{
-    asm volatile("csrw sip, %0" :: "r"(value));
 }
 
 static inline void write_sie(word_t value)
@@ -259,7 +246,6 @@ static inline void write_fcsr(uint32_t value)
     asm volatile("csrw fcsr, %0" :: "rK"(value));
 }
 #endif
-
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 
@@ -636,32 +622,30 @@ static inline uint32_t hlvxwu(word_t addr)
     return v;
 }
 
-#endif
-
-/* Order and invalidate translations of user mappings after a change to a
- * thread's VSpace. Without the hypervisor extension a VSpace is the satp
- * table; with it a VSpace is a G-stage table, cached under hgatp. */
-static inline void userVSpaceFence(void)
-{
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 #ifdef ENABLE_SMP_SUPPORT
 #error "RISC-V hypervisor support has no remote HFENCE.GVMA: SMP is not supported"
 #endif
+
+/* Order and invalidate translations of user mappings after a change to a
+ * thread's VSpace, which with the hypervisor extension is a G-stage table,
+ * cached under hgatp. */
+static inline void userVSpaceFence(void)
+{
     asm volatile("fence w, rw\n\thfence.gvma" ::: "memory");
-#else
-    sfence();
-#endif
 }
 
 static inline void userASIDFlush(asid_t asid)
 {
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     /* setVSpaceRoot flushes on every hgatp write, so VMIDs are not relied on */
     userVSpaceFence();
-#else
-    hwASIDFlush(asid);
-#endif
 }
+
+#else /* !CONFIG_RISCV_HYPERVISOR_SUPPORT */
+
+#define userVSpaceFence() sfence()
+#define userASIDFlush(asid) hwASIDFlush(asid)
+
+#endif /* CONFIG_RISCV_HYPERVISOR_SUPPORT */
 
 #if CONFIG_PT_LEVELS == 2
 #define SATP_MODE SATP_MODE_SV32
@@ -673,34 +657,26 @@ static inline void userASIDFlush(asid_t asid)
 #error "Unsupported PT levels"
 #endif
 
-/* The mode encodings for SATP and HGATP are the same. */
-#define HGATP_MODE SATP_MODE
-
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+/* A thread's VSpace is its G-stage table (Sv39x4, whose hgatp.MODE encoding
+ * is satp's Sv39); user threads run with V=1. */
 static inline void setVSpaceRoot(paddr_t addr, asid_t asid)
 {
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    /* We just use the stage-2 translation */
-    hgatp_t hgatp = hgatp_new(HGATP_MODE, asid, addr >> seL4_PageBits);
+    hgatp_t hgatp = hgatp_new(SATP_MODE, asid, addr >> seL4_PageBits);
     write_hgatp(hgatp.words[0]);
     hfence();
-#else
-    satp_t satp = satp_new(SATP_MODE,              /* mode */
-                           asid,                         /* asid */
-                           addr >> seL4_PageBits); /* PPN */
-
-    write_satp(satp.words[0]);
-
-    /* Order read/write operations */
-    sfence();
-#endif
 }
 
-
-#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-/* Kernel still uses the normal stage-1 translation */
-static inline void setKernelVSpaceRoot(paddr_t addr, asid_t asid)
+/* The kernel's own table: written to satp once, at boot. */
+static inline void setKernelVSpaceRoot(paddr_t addr)
 {
-
+    satp_t satp = satp_new(SATP_MODE, 0, addr >> seL4_PageBits);
+    write_satp(satp.words[0]);
+    sfence();
+}
+#else
+static inline void setVSpaceRoot(paddr_t addr, asid_t asid)
+{
     satp_t satp = satp_new(SATP_MODE,              /* mode */
                            asid,                   /* asid */
                            addr >> seL4_PageBits); /* PPN */
@@ -714,7 +690,7 @@ static inline void setKernelVSpaceRoot(paddr_t addr, asid_t asid)
     sfence();
 #endif
 }
-#endif
+#endif /* CONFIG_RISCV_HYPERVISOR_SUPPORT */
 
 void map_kernel_devices(void);
 

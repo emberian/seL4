@@ -65,7 +65,7 @@ config_option(
   KernelRiscVHypervisorSupport RISCV_HYPERVISOR_SUPPORT
   "Build as Hypervisor. Utilise RISC-V H-Extension (v1.0) to build the kernel as a hypervisor"
   DEFAULT OFF
-  DEPENDS "KernelArchRiscV"
+  DEPENDS "KernelSel4ArchRiscV64"
 )
 
 config_string(

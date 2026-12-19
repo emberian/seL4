@@ -170,6 +170,7 @@ bool_t CONST Arch_sameRegionAs(cap_t cap_a, cap_t cap_b)
             return cap_vcpu_cap_get_capVCPUPtr(cap_a) ==
                    cap_vcpu_cap_get_capVCPUPtr(cap_b);
         }
+        break;
 #endif
     }
 
@@ -195,9 +196,8 @@ word_t Arch_getObjectSize(word_t t)
 {
     switch (t) {
     case seL4_RISCV_4K_Page:
-        return seL4_PageBits;
     case seL4_RISCV_PageTableObject:
-        return seL4_PageTableBits;
+        return seL4_PageBits;
     case seL4_RISCV_Mega_Page:
         return seL4_LargePageBits;
 #if CONFIG_PT_LEVELS > 2
@@ -303,7 +303,9 @@ cap_t Arch_createObject(object_t t, void *regionBase, word_t userSize, bool_t
         return cap_page_table_cap_new(
                    asidInvalid,            /* capPTMappedASID    */
                    (word_t)regionBase,     /* capPTBasePtr       */
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
                    0,                      /* capPTIsVSpace      */
+#endif
                    0,                      /* capPTIsMapped      */
                    0                       /* capPTMappedAddress */
                );
@@ -343,11 +345,8 @@ exception_t Arch_decodeInvocation(
 )
 {
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-    switch (cap_get_capType(cap)) {
-        case cap_vcpu_cap:
-            return decodeRISCVVCPUInvocation(label, length, cptr, slot, cap, call, buffer);
-        default:
-            break;
+    if (cap_get_capType(cap) == cap_vcpu_cap) {
+        return decodeRISCVVCPUInvocation(label, length, cptr, slot, cap, call, buffer);
     }
 #endif
     return decodeRISCVMMUInvocation(label, length, cptr, slot, cap, call, buffer);
@@ -363,7 +362,6 @@ void Arch_prepareThreadDelete(tcb_t *thread)
         dissociateVCPUTCB(thread->tcbArch.tcbVCPU, thread);
     }
 #endif
-    /* No action required on RISCV. */
 }
 
 bool_t Arch_isFrameType(word_t type)

@@ -40,10 +40,14 @@ block page_table_cap {
     padding                         9
 
     field       capType             5
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     padding                         18
-    -- set for a VSpace root object (seL4_VSpaceBits; with the hypervisor
-    -- extension a 16 KiB Sv39x4 G-stage root), clear for a page table
+    -- set for a VSpace root object (seL4_VSpaceBits: a 16 KiB Sv39x4 G-stage
+    -- root), clear for a page table
     field       capPTIsVSpace       1
+#else
+    padding                         19
+#endif
     field       capPTIsMapped       1
     field_high  capPTMappedAddress  39
 }
@@ -172,6 +176,7 @@ block satp {
     field ppn           44
 }
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 -- HGATP stage-2 translation for hypervisor extension
 block hgatp {
     field mode          4
@@ -179,5 +184,6 @@ block hgatp {
     field vmid          14
     field ppn           44
 }
+#endif
 
 #include <sel4/arch/shared_types.bf>

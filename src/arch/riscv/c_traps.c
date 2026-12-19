@@ -110,10 +110,10 @@ void VISIBLE NORETURN c_handle_interrupt(void)
 void VISIBLE NORETURN c_handle_exception(void)
 {
     /* Any exception from S-mode is a kernel fault, not a user fault.
-     * Kernel faults should not exist, so print potential debug info and halt.
-     * With the hypervisor extension, a trap taken from VS-mode also sets
-     * sstatus.SPP; hstatus.SPV tells it apart from a trap taken in HS-mode. */
+     * Kernel faults should not exist, so print potential debug info and halt. */
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    /* A trap taken from VS-mode also sets sstatus.SPP; hstatus.SPV tells it
+     * apart from a trap taken in HS-mode. */
     if ((read_sstatus() & SSTATUS_SPP) && !(read_hstatus() & HSTATUS_SPV)) {
 #else
     if (read_sstatus() & SSTATUS_SPP) {
@@ -150,9 +150,6 @@ void VISIBLE NORETURN c_handle_exception(void)
              * illegal in U-mode without H */
             handleUserLevelFault(RISCVInstructionIllegal, 0);
         }
-        break;
-    case RISCVInstructionIllegal:
-        handleUserLevelFault(scause, fetch_faulting_instruction(scause));
         break;
     case RISCVInstructionGuestPageFault:
     case RISCVLoadGuestPageFault:
