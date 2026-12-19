@@ -11,6 +11,10 @@
 
 static inline bool_t CONST Arch_getSanitiseRegisterInfo(tcb_t *thread)
 {
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    return (thread->tcbArch.tcbVCPU != NULL);
+#else
     return 0;
+#endif /* CONFIG_RISCV_HYPERVISOR_SUPPORT */
 }
 

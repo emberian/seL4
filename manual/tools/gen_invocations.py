@@ -245,6 +245,8 @@ def process_args():
 
     parser.add_argument("--x86-vtx-64-bit-guests", dest="x86_vtx_64bit", action="store_true", default=False,
                         help="Whether the vtx VCPU objects need to be large enough for 64-bit guests.")
+    parser.add_argument("--riscv-hypervisor", dest="riscv_hypervisor", action="store_true", default=False,
+                        help="Whether the RISC-V user context has the status word of the hypervisor configuration.")
     parser.add_argument("-o", "--output", dest="output", default="stage",
                         type=str,
                         help="Output directory to write stubs to. (default: %(default)s).")

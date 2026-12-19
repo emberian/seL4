@@ -59,6 +59,14 @@ typedef struct seL4_UserContext_ {
     seL4_Word t6;
 
     seL4_Word tp;
+
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    /* The thread's sstatus. A thread bound to a vCPU chooses its guest
+     * hart's privilege with SPP (bit 8): set for VS-mode, clear for VU-mode.
+     * Without a vCPU a thread runs in VU-mode and SPP reads as zero. The
+     * kernel sets every other bit. */
+    seL4_Word sstatus;
+#endif
 } seL4_UserContext;
 
 typedef enum {

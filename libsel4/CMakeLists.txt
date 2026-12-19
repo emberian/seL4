@@ -131,6 +131,9 @@ endif()
 if(KernelX86_64VTX64BitGuests)
     set(64bitguests --x86-vtx-64-bit-guests)
 endif()
+if(KernelRiscVHypervisorSupport)
+    set(riscvhyp --riscv-hypervisor)
+endif()
 add_custom_command(
     OUTPUT include/sel4/syscall.h
     COMMAND rm -f include/sel4/syscall.h
@@ -155,7 +158,7 @@ set(interface_xmls
 add_custom_command(
     OUTPUT include/interfaces/sel4_client.h
     COMMAND rm -f include/interfaces/sel4_client.h
-    COMMAND "${PYTHON3}" "${SYSCALL_STUB_GEN_PATH}" ${buffer} ${64bitguests} ${mcs} -a
+    COMMAND "${PYTHON3}" "${SYSCALL_STUB_GEN_PATH}" ${buffer} ${64bitguests} ${riscvhyp} ${mcs} -a
             "${KernelSel4Arch}" -o include/interfaces/sel4_client.h ${interface_xmls}
     DEPENDS "${SYSCALL_STUB_GEN_PATH}" ${interface_xmls}
     COMMENT "Generate sel4_client.h"

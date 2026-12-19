@@ -29,6 +29,11 @@ const register_t gpRegisters[] = {
     a0, a1, a2, a3, a4, a5, a6, a7,
     t0, t1, t2, t3, t4, t5, t6,
     tp,
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    /* seL4_UserContext's sstatus: the privilege of a thread with a vCPU, as
+     * AArch64's SPSR; see sanitiseRegister */
+    SSTATUS,
+#endif
 };
 compile_assert(
     consistent_gp_registers,

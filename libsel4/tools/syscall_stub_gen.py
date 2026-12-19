@@ -373,7 +373,8 @@ def init_arch_types(wordsize, args):
             CapType("seL4_RISCV_ASIDControl", wordsize),
             CapType("seL4_RISCV_ASIDPool", wordsize),
             CapType("seL4_RISCV_VCPU", wordsize),
-            StructType("seL4_UserContext", wordsize * 32, wordsize),
+            # The user context has a status word with the hypervisor extension.
+            StructType("seL4_UserContext", wordsize * (33 if args.riscv_hypervisor else 32), wordsize),
         ]
     }
 
@@ -1101,6 +1102,8 @@ def process_args():
                         help="Generate MCS api.")
     parser.add_argument("--x86-vtx-64-bit-guests", dest="x86_vtx_64bit", action="store_true", default=False,
                         help="Whether the vtx VCPU objects need to be large enough for 64-bit guests.")
+    parser.add_argument("--riscv-hypervisor", dest="riscv_hypervisor", action="store_true", default=False,
+                        help="Whether the RISC-V user context has the status word of the hypervisor configuration.")
 
     parser.add_argument("files", metavar="FILES", nargs="+",
                         help="Input XML files.")

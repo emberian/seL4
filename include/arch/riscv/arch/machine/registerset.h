@@ -77,7 +77,11 @@ typedef uint8_t register_t;
 enum messageSizes {
     n_msgRegisters = 4,
     n_frameRegisters = 16,
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    n_gpRegisters = 17,
+#else
     n_gpRegisters = 16,
+#endif
     n_exceptionMessage = 2,
     n_syscallMessage = 10,
 #ifdef CONFIG_KERNEL_MCS
@@ -124,6 +128,19 @@ static inline void Arch_initContext(user_context_t *context)
 
 static inline word_t CONST sanitiseRegister(register_t reg, word_t v, bool_t archInfo)
 {
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    /* archInfo means 'has VCPU', see Arch_getSanitiseRegisterInfo. A thread
+     * with a vCPU chooses the privilege of its guest hart, sstatus.SPP: set
+     * for VS-mode, clear for VU-mode. A thread without one runs in VU-mode
+     * only. Every other bit is the kernel's (FS is set on each return to the
+     * thread). */
+    if (reg == SSTATUS) {
+        if (archInfo) {
+            return (v & SSTATUS_SPP) | SSTATUS_SPIE;
+        }
+        return SSTATUS_SPIE;
+    }
+#endif
     return v;
 }
 
