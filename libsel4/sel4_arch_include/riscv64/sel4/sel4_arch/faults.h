@@ -34,10 +34,21 @@ LIBSEL4_INLINE_FUNC seL4_Fault_t seL4_getArchFault(seL4_MessageInfo_t tag)
                                             seL4_GetMR(seL4_UserException_Number),
                                             seL4_GetMR(seL4_UserException_Code));
     case seL4_Fault_VMFault:
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+        return seL4_Fault_VMFault_new(seL4_GetMR(seL4_VMFault_Instruction),
+                                      seL4_GetMR(seL4_VMFault_IP),
+                                      seL4_GetMR(seL4_VMFault_Addr),
+                                      seL4_GetMR(seL4_VMFault_PrefetchFault),
+                                      seL4_GetMR(seL4_VMFault_FSR));
+    case seL4_Fault_VCPUFault:
+        return seL4_Fault_VCPUFault_new(seL4_GetMR(seL4_VCPUFault_Cause),
+                                        seL4_GetMR(seL4_VCPUFault_Data));
+#else
         return seL4_Fault_VMFault_new(seL4_GetMR(seL4_VMFault_IP),
                                       seL4_GetMR(seL4_VMFault_Addr),
                                       seL4_GetMR(seL4_VMFault_PrefetchFault),
                                       seL4_GetMR(seL4_VMFault_FSR));
+#endif
 #ifdef CONFIG_KERNEL_MCS
     case seL4_Fault_Timeout:
         return seL4_Fault_Timeout_new(seL4_GetMR(seL4_Timeout_Data),

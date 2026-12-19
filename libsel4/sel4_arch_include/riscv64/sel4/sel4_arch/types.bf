@@ -12,7 +12,12 @@ base 64
 ---- Arch-independent object types
 
 block VMFault {
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    padding   448
+    field     Instruction       64
+#else
     padding   512
+#endif
     field     IP                64
     field     Addr              64
     field     PrefetchFault     64
@@ -26,11 +31,10 @@ block VMFault {
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 block VCPUFault {
     padding 512
-    padding 128
-
+    padding 64
     field cause 64
-    field data  32
-    padding     28
+    field data 64
+    padding 60
     field seL4_FaultType 4
 }
 #endif

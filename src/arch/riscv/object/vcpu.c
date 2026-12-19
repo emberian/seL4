@@ -5,6 +5,7 @@
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 
 #include <arch/object/vcpu.h>
+#include <api/syscall.h>
 
 #define HIDELEG_USR_SOFT_INT       BIT(0)
 #define HIDELEG_SVC_SOFT_INT       BIT(1)
@@ -465,12 +466,19 @@ BOOT_CODE void vcpu_boot_init(void)
 
 void handleVCPUFault(word_t cause)
 {
-    uint32_t inst = 0;
-    if (cause == RISCVVirtualInstruction) {
-        inst = hlvw(getRestartPC(NODE_STATE(ksCurThread)));
-    }
-    current_fault = seL4_Fault_VCPUFault_new(cause, inst);
-    handleFault(NODE_STATE(ksCurThread));
+    MCS_DO_IF_BUDGET({
+        /* On a virtual-instruction exception stval holds the instruction's
+         * bits, or zero where the hart does not supply them; then the VMM
+         * reads the instruction at the guest's pc itself. The kernel never
+         * reads guest memory. A VS-mode ecall reports no data. */
+        word_t data = 0;
+        if (cause == RISCVVirtualInstruction)
+        {
+            data = read_stval();
+        }
+        current_fault = seL4_Fault_VCPUFault_new(data, cause);
+        handleFault(NODE_STATE(ksCurThread));
+    })
     schedule();
     activateThread();
 }

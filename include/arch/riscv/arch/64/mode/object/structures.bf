@@ -128,11 +128,11 @@ block VMFault {
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 block VCPUFault {
-    field   cause               64
+    field   data                64
 
-    field   data                32
+    field   cause               32
     padding                     28
-    field    seL4_FaultType     4
+    field   seL4_FaultType      4
 }
 #endif
 
