@@ -57,6 +57,10 @@ static inline void FORCE_INLINE switchToThread_fp(tcb_t *thread, pte_t *vroot, p
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     vcpu_switch(thread->tcbArch.tcbVCPU);
+    /* asid is the VSpace's hardware VMID here */
+    if (unlikely(thread->tcbArch.tcbVCPU != NULL)) {
+        vcpu_own_vs_stage(thread->tcbArch.tcbVCPU, asid);
+    }
 #endif
 
     NODE_STATE(ksCurThread) = thread;
@@ -85,6 +89,7 @@ static inline bool_t isValidVTableRoot_fp(cap_t vspace_root_cap)
 #endif
 }
 
+#ifndef CONFIG_RISCV_HYPERVISOR_SUPPORT
 /* Fastpath version of findVSpaceForASID(). Returns NULL if the ASID does not resolve. */
 static inline pte_t *findVSpaceForASID_fp(asid_t asid)
 {
@@ -94,6 +99,7 @@ static inline pte_t *findVSpaceForASID_fp(asid_t asid)
     }
     return poolPtr->array[ASID_LOW(asid)];
 }
+#endif
 
 /* This is an accelerated check that msgLength, which appears
    in the bottom of the msgInfo word, is <= 4 and that msgExtraCaps

@@ -24,6 +24,10 @@ NODE_STATE_DECLARE(word_t, ipiReschedulePending);
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 NODE_STATE_DECLARE(vcpu_t, *riscvHSCurVCPU);
 NODE_STATE_DECLARE(bool_t, riscvHSVCPUActive);
+/* The vCPU that last ran in a guest, and the VMID it ran under: see
+ * vcpu_own_vs_stage() */
+NODE_STATE_DECLARE(vcpu_t, *riscvHSVSStageVCPU);
+NODE_STATE_DECLARE(hw_vmid_t, riscvHSVSStageVMID);
 #endif
 NODE_STATE_END(archNodeState);
 
@@ -35,6 +39,9 @@ extern pte_t kernel_root_pageTable[BIT(PT_INDEX_BITS)] VISIBLE;
 extern word_t riscvKSNativeSCounterEn;
 extern word_t riscvKSNativeSEnvCfg;
 extern pte_t riscvKSNullGStageRoot[BIT(seL4_VSpaceBits - seL4_PageTableEntryBits)];
+extern asid_t riscvKSVMIDTable[BIT(vmidBits)];
+extern hw_vmid_t riscvKSNextVMID;
+extern hw_vmid_t riscvKSMaxVMID;
 #endif
 
 /* We need to introduce a level 1 page table in order to map OpenSBI into

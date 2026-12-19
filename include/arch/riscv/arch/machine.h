@@ -252,7 +252,6 @@ static inline void write_fcsr(uint32_t value)
 #else /* !CONFIG_RISCV_HYPERVISOR_SUPPORT */
 
 #define userVSpaceFence() sfence()
-#define userASIDFlush(asid) hwASIDFlush(asid)
 
 #endif /* CONFIG_RISCV_HYPERVISOR_SUPPORT */
 
@@ -268,21 +267,18 @@ static inline void write_fcsr(uint32_t value)
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 /* A thread's VSpace is its G-stage table (Sv39x4, whose hgatp.MODE encoding
- * is satp's Sv39); user threads run with V=1.
+ * is satp's Sv39); user threads run with V=1. The second argument is the
+ * VSpace's hardware VMID (getVMID()), not its seL4 ASID, as on AArch64 with
+ * hypervisor support.
  *
- * Every VSpace runs under VMID 0 and every switch invalidates all G-stage
- * and all VS-stage translations, as the kernel without the hypervisor
- * extension invalidates all translations on every satp write. VS-stage
- * translations (tagged by VMID and guest ASID) are flushed too, since one
- * VMID now serves every guest and HFENCE.GVMA need not reach them. The
- * hart's VMID width (VMIDLEN, possibly 0) is therefore irrelevant, and the
- * seL4 ASID is not a hardware tag. */
+ * Nothing is invalidated here. What the hart has cached under a VMID are
+ * translations of the VSpace that holds the VMID (riscvKSVMIDTable), and
+ * nothing is cached under VMID 0, which the empty root runs under: see
+ * findFreeVMID(). */
 static inline void setVSpaceRoot(paddr_t addr, asid_t asid)
 {
-    hgatp_t hgatp = hgatp_new(SATP_MODE, 0, addr >> seL4_PageBits);
+    hgatp_t hgatp = hgatp_new(SATP_MODE, asid, addr >> seL4_PageBits);
     write_hgatp(hgatp.words[0]);
-    hfence_gvma_all();
-    hfence_vvma_all();
 }
 
 /* The kernel's own table: written to satp once, at boot. */

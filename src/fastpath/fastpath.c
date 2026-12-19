@@ -123,14 +123,25 @@ void NORETURN fastpath_call(word_t cptr, word_t msgInfo)
     /* Need to test that the ASID is still valid */
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     asid_t asid = cap_vspace_cap_get_capVSMappedASID(newVTable);
+    asid_map_t asid_map = findMapForASID(asid);
+    if (unlikely(asid_map_get_type(asid_map) != asid_map_asid_map_vspace ||
+                 PTE_PTR(asid_map_asid_map_vspace_get_vspace_root(asid_map)) != cap_pd)) {
+        slowpath(SysCall);
+    }
+    /* Ensure the vmid is valid. */
+    if (unlikely(!asid_map_asid_map_vspace_get_stored_vmid_valid(asid_map))) {
+        slowpath(SysCall);
+    }
+    /* vmids are the tags used instead of hw_asids in hyp mode */
+    stored_hw_asid.words[0] = asid_map_asid_map_vspace_get_stored_hw_vmid(asid_map);
 #else
     asid_t asid = cap_page_table_cap_get_capPTMappedASID(newVTable);
-#endif
     if (unlikely(findVSpaceForASID_fp(asid) != cap_pd)) {
         slowpath(SysCall);
     }
     /* Get HW ASID */
     stored_hw_asid.words[0] = asid;
+#endif
 #endif
 
     /* let gcc optimise this out for 1 domain */
@@ -412,14 +423,25 @@ void NORETURN fastpath_reply_recv(word_t cptr, word_t msgInfo)
     /* Need to test that the ASID is still valid */
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     asid_t asid = cap_vspace_cap_get_capVSMappedASID(newVTable);
+    asid_map_t asid_map = findMapForASID(asid);
+    if (unlikely(asid_map_get_type(asid_map) != asid_map_asid_map_vspace ||
+                 PTE_PTR(asid_map_asid_map_vspace_get_vspace_root(asid_map)) != cap_pd)) {
+        slowpath(SysReplyRecv);
+    }
+    /* Ensure the vmid is valid. */
+    if (unlikely(!asid_map_asid_map_vspace_get_stored_vmid_valid(asid_map))) {
+        slowpath(SysReplyRecv);
+    }
+    /* vmids are the tags used instead of hw_asids in hyp mode */
+    stored_hw_asid.words[0] = asid_map_asid_map_vspace_get_stored_hw_vmid(asid_map);
 #else
     asid_t asid = cap_page_table_cap_get_capPTMappedASID(newVTable);
-#endif
     if (unlikely(findVSpaceForASID_fp(asid) != cap_pd)) {
         slowpath(SysReplyRecv);
     }
     /* Get HW ASID */
     stored_hw_asid.words[0] = asid;
+#endif
 #endif
 
     /* Ensure the original caller can be scheduled directly. */

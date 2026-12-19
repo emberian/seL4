@@ -20,9 +20,15 @@
 
 #define tcbArchCNodeEntries tcbCNodeEntries
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+struct asid_pool {
+    asid_map_t array[BIT(asidLowBits)];
+};
+#else
 struct asid_pool {
     pte_t *array[BIT(asidLowBits)];
 };
+#endif
 
 typedef struct asid_pool asid_pool_t;
 

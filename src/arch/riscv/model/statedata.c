@@ -37,4 +37,14 @@ word_t riscvKSNativeSCounterEn;
 word_t riscvKSNativeSEnvCfg;
 UP_STATE_DEFINE(vcpu_t, *riscvHSCurVCPU);
 UP_STATE_DEFINE(bool_t, riscvHSVCPUActive);
+UP_STATE_DEFINE(vcpu_t, *riscvHSVSStageVCPU);
+UP_STATE_DEFINE(hw_vmid_t, riscvHSVSStageVMID);
+
+/* The hardware VMID to ASID mapping table: the VSpace that holds each VMID,
+ * or asidInvalid for a VMID that is free. */
+asid_t riscvKSVMIDTable[BIT(vmidBits)];
+hw_vmid_t riscvKSNextVMID = vmidMin;
+/* The largest VMID in use: what the hart's hgatp.VMID holds, found at boot,
+ * and at most what the table does. */
+hw_vmid_t riscvKSMaxVMID;
 #endif

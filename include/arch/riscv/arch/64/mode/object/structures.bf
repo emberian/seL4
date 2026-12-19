@@ -184,6 +184,28 @@ block satp {
 }
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+-- An entry of an ASID pool, as on AArch64
+
+block asid_map_none {
+    padding                         63
+    field type                      1
+}
+
+--- hw_vmids are required in hyp mode
+block asid_map_vspace {
+    padding                         16
+    field_high vspace_root          27
+    padding                         11
+    field stored_hw_vmid            8
+    field stored_vmid_valid         1
+    field type                      1
+}
+
+tagged_union asid_map type {
+    tag asid_map_none 0
+    tag asid_map_vspace 1
+}
+
 -- HGATP stage-2 translation for hypervisor extension
 block hgatp {
     field mode          4

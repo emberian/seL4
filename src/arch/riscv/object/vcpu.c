@@ -180,6 +180,11 @@ BOOT_CODE bool_t vcpu_boot_init(void)
     vcpu_native();
     ARCH_NODE_STATE(riscvHSCurVCPU) = NULL;
     ARCH_NODE_STATE(riscvHSVCPUActive) = false;
+    if (!init_vmids()) {
+        return false;
+    }
+    ARCH_NODE_STATE(riscvHSVSStageVCPU) = NULL;
+    ARCH_NODE_STATE(riscvHSVSStageVMID) = vmidReserved;
     return true;
 }
 
@@ -222,10 +227,36 @@ static void vcpu_invalidate_active(void)
     ARCH_NODE_STATE(riscvHSCurVCPU) = NULL;
 }
 
+/* A guest's VS-stage translations are its own (from its page tables, by its
+ * vsatp), and the hart caches them tagged with the guest's ASID and the VMID
+ * in hgatp. Two vCPUs under one VMID, the harts of one guest for instance,
+ * would use each other's: two harts each have their own cache, and a guest
+ * counts on that.
+ *
+ * So the VS-stage translations cached under a VMID are those of the vCPU
+ * that last ran under it. The kernel remembers that for the last vCPU to
+ * run only (riscvHSVSStageVCPU, under riscvHSVSStageVMID): any other vCPU,
+ * and that one under any other VMID, starts with the VS-stage translations of
+ * its VMID invalidated. Called with hw_vmid in hgatp, before vcpu runs.
+ * AArch64's hypervisor support has no counterpart. */
+void vcpu_own_vs_stage(vcpu_t *vcpu, hw_vmid_t hw_vmid)
+{
+    if (unlikely(ARCH_NODE_STATE(riscvHSVSStageVCPU) != vcpu ||
+                 ARCH_NODE_STATE(riscvHSVSStageVMID) != hw_vmid)) {
+        hfence_vvma_all();
+        ARCH_NODE_STATE(riscvHSVSStageVCPU) = vcpu;
+        ARCH_NODE_STATE(riscvHSVSStageVMID) = hw_vmid;
+    }
+}
+
 void vcpu_finalise(vcpu_t *vcpu)
 {
     if (vcpu->vcpuTCB) {
         dissociateVCPUTCB(vcpu, vcpu->vcpuTCB);
+    }
+    /* another vCPU may be made where this one was */
+    if (ARCH_NODE_STATE(riscvHSVSStageVCPU) == vcpu) {
+        ARCH_NODE_STATE(riscvHSVSStageVCPU) = NULL;
     }
 }
 

@@ -28,6 +28,20 @@ typedef word_t dom_t;
 
 typedef uint64_t timestamp_t;
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+/* A hardware VMID: the tag in hgatp under which a hart caches the
+ * translations of one VSpace. VMID 0 is never given to a VSpace. The kernel
+ * uses VMIDs of at most vmidBits bits, and fewer where the hart has fewer
+ * (riscvKSMaxVMID). */
+typedef uint8_t hw_vmid_t;
+
+enum vmidConstants {
+    vmidReserved = 0,
+    vmidMin = 1,
+    vmidBits = 8
+};
+#endif
+
 #define wordBits BIT(wordRadix)
 
 typedef struct kernel_frame {

@@ -325,15 +325,233 @@ BOOT_CODE void activate_kernel_vspace(void)
 #endif
 }
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+BOOT_CODE void write_it_asid_pool(cap_t it_ap_cap, cap_t it_lvl1pt_cap)
+{
+    asid_pool_t *ap = ASID_POOL_PTR(pptr_of_cap(it_ap_cap));
+    asid_map_t asid_map = asid_map_asid_map_vspace_new(
+                              /* vspace_root: reference to vspace root page table object */
+                              (word_t)pptr_of_cap(it_lvl1pt_cap),
+                              /* stored_hw_vmid, stored_vmid_valid: Assigned hardware VMID for TLB. */
+                              0, false
+                          );
+    ap->array[ASID_LOW(IT_ASID)] = asid_map;
+    riscvKSASIDTable[ASID_HIGH(IT_ASID)] = ap;
+}
+
+/* The hart's hgatp.VMID has VMIDLEN bits, between none and 14. Find the
+ * largest VMID it holds, and leave nothing cached under any VMID the kernel
+ * will use, which is what findFreeVMID() and vcpu_own_vs_stage() start from. */
+BOOT_CODE bool_t init_vmids(void)
+{
+    word_t max;
+    hgatp_t hgatp;
+
+    write_hgatp(hgatp_new(SATP_MODE, MASK(14), 0).words[0]);
+    hgatp.words[0] = read_hgatp();
+    max = hgatp_get_vmid(hgatp);
+    if (max < vmidMin) {
+        /* One VMID for every VSpace would need every translation
+         * invalidated on every switch: not supported. */
+        printf("Hypervisor: the hart has no VMID bits (hgatp.VMID)\n");
+        return false;
+    }
+    if (max > MASK(vmidBits)) {
+        max = MASK(vmidBits);
+    }
+    riscvKSMaxVMID = max;
+
+    hfence_gvma_all();
+    for (word_t vmid = 0; vmid <= max; vmid++) {
+        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), vmid);
+        hfence_vvma_all();
+    }
+    setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), vmidReserved);
+    return true;
+}
+#else
 BOOT_CODE void write_it_asid_pool(cap_t it_ap_cap, cap_t it_lvl1pt_cap)
 {
     asid_pool_t *ap = ASID_POOL_PTR(pptr_of_cap(it_ap_cap));
     ap->array[ASID_LOW(IT_ASID)] = PTE_PTR(pptr_of_cap(it_lvl1pt_cap));
     riscvKSASIDTable[ASID_HIGH(IT_ASID)] = ap;
 }
+#endif
 
 /* ==================== BOOT CODE FINISHES HERE ==================== */
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+asid_map_t findMapForASID(asid_t asid)
+{
+    asid_pool_t *poolPtr;
+
+    poolPtr = riscvKSASIDTable[ASID_HIGH(asid)];
+    if (!poolPtr) {
+        return asid_map_asid_map_none_new();
+    }
+
+    return poolPtr->array[ASID_LOW(asid)];
+}
+
+static findVSpaceForASID_ret_t findVSpaceForASID(asid_t asid)
+{
+    findVSpaceForASID_ret_t ret;
+    asid_map_t asid_map;
+
+    asid_map = findMapForASID(asid);
+    if (asid_map_get_type(asid_map) != asid_map_asid_map_vspace) {
+        current_lookup_fault = lookup_fault_invalid_root_new();
+
+        ret.vspace_root = NULL;
+        ret.status = EXCEPTION_LOOKUP_FAULT;
+        return ret;
+    }
+
+    ret.vspace_root = PTE_PTR(asid_map_asid_map_vspace_get_vspace_root(asid_map));
+    ret.status = EXCEPTION_NONE;
+    return ret;
+}
+
+/* Hardware VMIDs, as AArch64 with hypervisor support has them
+ * (getHWASID() and its neighbours there).
+ *
+ * What the hart has cached under a VMID are translations of one VSpace: the
+ * one riscvKSVMIDTable names for it, whose ASID pool entry stores the VMID.
+ * Under a free VMID, and under VMID 0, nothing is cached. So writing hgatp
+ * invalidates nothing. A VMID is invalidated when it is taken from its VSpace
+ * (findFreeVMID(), deleteASID(), deleteASIDPool()), and every change to a
+ * VSpace's tables is followed by userVSpaceFence(). */
+
+/* Invalidate everything cached under a VMID: its G-stage translations, and
+ * the VS-stage translations of the guests that ran under it, which
+ * HFENCE.VVMA reaches only for the VMID in hgatp. */
+static void invalidateTranslationVMID(hw_vmid_t hw_vmid)
+{
+    word_t hgatp = read_hgatp();
+
+    hfence_gvma_vmid(hw_vmid);
+    setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), hw_vmid);
+    hfence_vvma_all();
+    write_hgatp(hgatp);
+}
+
+static inline asid_pool_t *getPoolPtr(asid_t asid)
+{
+    return riscvKSASIDTable[ASID_HIGH(asid)];
+}
+
+static inline asid_map_t getASIDMap(asid_pool_t *poolPtr, asid_t asid)
+{
+    assert(poolPtr != NULL);
+    return poolPtr->array[ASID_LOW(asid)];
+}
+
+static inline void setASIDMap(asid_pool_t *poolPtr, asid_t asid, asid_map_t asid_map)
+{
+    assert(poolPtr != NULL);
+    poolPtr->array[ASID_LOW(asid)] = asid_map;
+}
+
+static void invalidateASID(asid_t asid)
+{
+    asid_pool_t *poolPtr;
+    asid_map_t asid_map;
+
+    poolPtr = getPoolPtr(asid);
+    asid_map = getASIDMap(poolPtr, asid);
+    assert(asid_map_get_type(asid_map) == asid_map_asid_map_vspace);
+
+    asid_map = asid_map_asid_map_vspace_set_stored_hw_vmid(asid_map, 0);
+    asid_map = asid_map_asid_map_vspace_set_stored_vmid_valid(asid_map, false);
+
+    setASIDMap(poolPtr, asid, asid_map);
+}
+
+static void storeVMID(asid_t asid, hw_vmid_t hw_vmid)
+{
+    asid_pool_t *poolPtr;
+    asid_map_t asid_map;
+
+    poolPtr = getPoolPtr(asid);
+    asid_map = getASIDMap(poolPtr, asid);
+    assert(asid_map_get_type(asid_map) == asid_map_asid_map_vspace);
+
+    asid_map = asid_map_asid_map_vspace_set_stored_hw_vmid(asid_map, hw_vmid);
+    asid_map = asid_map_asid_map_vspace_set_stored_vmid_valid(asid_map, true);
+
+    setASIDMap(poolPtr, asid, asid_map);
+    riscvKSVMIDTable[hw_vmid] = asid;
+}
+
+static hw_vmid_t findFreeVMID(void)
+{
+    word_t i;
+    hw_vmid_t hw_vmid;
+
+    /* Find a free hardware VMID; VMID 0 is reserved */
+    for (i = vmidMin; i <= riscvKSMaxVMID; i++) {
+        if (riscvKSVMIDTable[i] == asidInvalid) {
+            return i;
+        }
+    }
+
+    /* If we've scanned the table without finding a free VMID */
+    hw_vmid = riscvKSNextVMID;
+    invalidateASID(riscvKSVMIDTable[hw_vmid]);
+
+    /* Flush TLB */
+    invalidateTranslationVMID(hw_vmid);
+    riscvKSVMIDTable[hw_vmid] = asidInvalid;
+
+    /* Increment the NextVMID index, skipping the reserved VMID 0 on wrap */
+    if (riscvKSNextVMID == riscvKSMaxVMID) {
+        riscvKSNextVMID = vmidMin;
+    } else {
+        riscvKSNextVMID++;
+    }
+
+    return hw_vmid;
+}
+
+hw_vmid_t getVMID(asid_t asid)
+{
+    asid_map_t asid_map;
+
+    asid_map = findMapForASID(asid);
+    if (asid_map_asid_map_vspace_get_stored_vmid_valid(asid_map)) {
+        return asid_map_asid_map_vspace_get_stored_hw_vmid(asid_map);
+    } else {
+        hw_vmid_t new_hw_vmid;
+
+        new_hw_vmid = findFreeVMID();
+        storeVMID(asid, new_hw_vmid);
+        return new_hw_vmid;
+    }
+}
+
+static void invalidateVMIDEntry(asid_t asid)
+{
+    asid_map_t asid_map;
+
+    asid_map = findMapForASID(asid);
+    if (asid_map_asid_map_vspace_get_stored_vmid_valid(asid_map)) {
+        riscvKSVMIDTable[asid_map_asid_map_vspace_get_stored_hw_vmid(asid_map)] =
+            asidInvalid;
+    }
+    invalidateASID(asid);
+}
+
+static inline void invalidateTLBByASID(asid_t asid)
+{
+    asid_map_t asid_map;
+
+    asid_map = findMapForASID(asid);
+    if (!asid_map_asid_map_vspace_get_stored_vmid_valid(asid_map)) {
+        return;
+    }
+    invalidateTranslationVMID(asid_map_asid_map_vspace_get_stored_hw_vmid(asid_map));
+}
+#else
 static findVSpaceForASID_ret_t findVSpaceForASID(asid_t asid)
 {
     findVSpaceForASID_ret_t ret;
@@ -362,6 +580,7 @@ static findVSpaceForASID_ret_t findVSpaceForASID(asid_t asid)
     ret.status = EXCEPTION_NONE;
     return ret;
 }
+#endif
 
 void copyGlobalMappings(pte_t *newLvl1pt)
 {
@@ -519,6 +738,27 @@ exception_t handleVMFault(tcb_t *thread, vm_fault_type_t vm_faultType)
 }
 #endif
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+void deleteASIDPool(asid_t asid_base, asid_pool_t *pool)
+{
+    word_t offset;
+
+    /* Haskell error: "ASID pool's base must be aligned" */
+    assert(IS_ALIGNED(asid_base, asidLowBits));
+
+    if (riscvKSASIDTable[ASID_HIGH(asid_base)] == pool) {
+        for (offset = 0; offset < BIT(asidLowBits); offset++) {
+            asid_map_t asid_map = pool->array[offset];
+            if (asid_map_get_type(asid_map) == asid_map_asid_map_vspace) {
+                invalidateTLBByASID(asid_base + offset);
+                invalidateVMIDEntry(asid_base + offset);
+            }
+        }
+        riscvKSASIDTable[ASID_HIGH(asid_base)] = NULL;
+        setVMRoot(NODE_STATE(ksCurThread));
+    }
+}
+#else
 void deleteASIDPool(asid_t asid_base, asid_pool_t *pool)
 {
     /* Haskell error: "ASID pool's base must be aligned" */
@@ -529,6 +769,7 @@ void deleteASIDPool(asid_t asid_base, asid_pool_t *pool)
         setVMRoot(NODE_STATE(ksCurThread));
     }
 }
+#endif
 
 static exception_t performASIDControlInvocation(void *frame, cte_t *slot, cte_t *parent, asid_t asid_base)
 {
@@ -560,10 +801,17 @@ static exception_t performASIDPoolInvocation(asid_t asid, asid_pool_t *poolPtr, 
     cap_t cap = vspaceCapSlot->cap;
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     /* A VSpace is a G-stage table: it holds no kernel mappings. */
-    pte_t *regionBase = PTE_PTR(cap_vspace_cap_get_capVSBasePtr(cap));
+    asid_map_t asid_map = asid_map_asid_map_vspace_new(
+                              /* vspace_root: reference to vspace root page table object */
+                              cap_vspace_cap_get_capVSBasePtr(cap),
+                              /* stored_hw_vmid, stored_vmid_valid: Assigned hardware VMID for TLB. */
+                              0, false
+                          );
     cap = cap_vspace_cap_set_capVSMappedASID(cap, asid);
     cap = cap_vspace_cap_set_capVSIsMapped(cap, 1);
     vspaceCapSlot->cap = cap;
+
+    poolPtr->array[ASID_LOW(asid)] = asid_map;
 #else
     pte_t *regionBase = PTE_PTR(cap_page_table_cap_get_capPTBasePtr(cap));
     cap = cap_page_table_cap_set_capPTMappedASID(cap, asid);
@@ -572,24 +820,43 @@ static exception_t performASIDPoolInvocation(asid_t asid, asid_pool_t *poolPtr, 
     vspaceCapSlot->cap = cap;
 
     copyGlobalMappings(regionBase);
-#endif
 
     poolPtr->array[ASID_LOW(asid)] = regionBase;
+#endif
 
     return EXCEPTION_NONE;
 }
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+void deleteASID(asid_t asid, pte_t *vspace)
+{
+    asid_pool_t *poolPtr;
+
+    poolPtr = riscvKSASIDTable[ASID_HIGH(asid)];
+    if (poolPtr != NULL) {
+        asid_map_t asid_map = poolPtr->array[ASID_LOW(asid)];
+        if (asid_map_get_type(asid_map) == asid_map_asid_map_vspace &&
+            PTE_PTR(asid_map_asid_map_vspace_get_vspace_root(asid_map)) == vspace) {
+            invalidateTLBByASID(asid);
+            invalidateVMIDEntry(asid);
+            poolPtr->array[ASID_LOW(asid)] = asid_map_asid_map_none_new();
+            setVMRoot(NODE_STATE(ksCurThread));
+        }
+    }
+}
+#else
 void deleteASID(asid_t asid, pte_t *vspace)
 {
     asid_pool_t *poolPtr;
 
     poolPtr = riscvKSASIDTable[ASID_HIGH(asid)];
     if (poolPtr != NULL && poolPtr->array[ASID_LOW(asid)] == vspace) {
-        userASIDFlush(asid);
+        hwASIDFlush(asid);
         poolPtr->array[ASID_LOW(asid)] = NULL;
         setVMRoot(NODE_STATE(ksCurThread));
     }
 }
+#endif
 
 void unmapPageTable(asid_t asid, vptr_t vptr, pte_t *target_pt)
 {
@@ -685,6 +952,7 @@ void setVMRoot(tcb_t *tcb)
     cap_t threadRoot;
     asid_t asid;
     pte_t *vspaceRoot;
+    hw_vmid_t hw_vmid;
     findVSpaceForASID_ret_t find_ret;
 
     threadRoot = TCB_PTR_CTE_PTR(tcb, tcbVTable)->cap;
@@ -692,9 +960,11 @@ void setVMRoot(tcb_t *tcb)
     vcpu_switch(tcb->tcbArch.tcbVCPU);
 
     /* Without a valid VSpace: an empty G-stage root, on which every
-     * guest-physical access faults. */
+     * guest-physical access faults. VMID 0 is never allocated to a real
+     * VSpace (see findFreeVMID()), so the empty root can be installed under
+     * it without invalidating anything. */
     if (!isValidNativeRoot(threadRoot)) {
-        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), 0);
+        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), vmidReserved);
         return;
     }
 
@@ -702,11 +972,15 @@ void setVMRoot(tcb_t *tcb)
     asid = cap_vspace_cap_get_capVSMappedASID(threadRoot);
     find_ret = findVSpaceForASID(asid);
     if (unlikely(find_ret.status != EXCEPTION_NONE || find_ret.vspace_root != vspaceRoot)) {
-        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), 0);
+        setVSpaceRoot(kpptr_to_paddr(riscvKSNullGStageRoot), vmidReserved);
         return;
     }
 
-    setVSpaceRoot(addrFromPPtr(vspaceRoot), asid);
+    hw_vmid = getVMID(asid);
+    setVSpaceRoot(addrFromPPtr(vspaceRoot), hw_vmid);
+    if (tcb->tcbArch.tcbVCPU != NULL) {
+        vcpu_own_vs_stage(tcb->tcbArch.tcbVCPU, hw_vmid);
+    }
 }
 #else
 void setVMRoot(tcb_t *tcb)
@@ -1236,7 +1510,12 @@ exception_t decodeRISCVMMUInvocation(word_t label, word_t length, cptr_t cptr,
 
         /* Find first free ASID */
         asid = cap_asid_pool_cap_get_capASIDBase(cap);
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+        for (i = 0; i < BIT(asidLowBits) && (asid + i == 0
+                                             || (asid_map_get_type(pool->array[i]) != asid_map_asid_map_none)); i++);
+#else
         for (i = 0; i < BIT(asidLowBits) && (asid + i == 0 || pool->array[i]); i++);
+#endif
 
         if (i == BIT(asidLowBits)) {
             current_syscall_error.type = seL4_DeleteFirst;

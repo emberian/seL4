@@ -37,6 +37,7 @@ exception_t decodeRISCVVCPUInvocation(
 );
 
 void vcpu_switch(vcpu_t *new);
+void vcpu_own_vs_stage(vcpu_t *vcpu, hw_vmid_t hw_vmid);
 
 exception_t decodeVCPUWriteReg(cap_t cap, unsigned int length, word_t *buffer);
 exception_t decodeVCPUReadReg(cap_t cap, unsigned int length, bool_t call, word_t *buffer);

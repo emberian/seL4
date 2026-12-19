@@ -206,6 +206,13 @@ static inline word_t read_htinst(void)
     return r;
 }
 
+static inline word_t read_hgatp(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_HGATP) : "=r"(r));
+    return r;
+}
+
 static inline void write_hgatp(word_t v)
 {
     asm volatile("csrw "STRINGIFY(CSR_HGATP)", %0" :: "r"(v));
@@ -349,17 +356,19 @@ static inline void hfence_vvma_all(void)
     asm volatile("hfence.vvma x0, x0" ::: "memory");
 }
 
-/* Order and invalidate translations of user mappings after a change to a
- * thread's VSpace, which with the hypervisor extension is a G-stage table,
- * cached under hgatp. */
-static inline void userVSpaceFence(void)
+/* Invalidate the G-stage translations cached under one VMID. */
+static inline void hfence_gvma_vmid(word_t vmid)
 {
-    hfence_gvma_all();
+    asm volatile("hfence.gvma x0, %0" :: "r"(vmid) : "memory");
 }
 
-static inline void userASIDFlush(asid_t asid)
+/* Order and invalidate translations of user mappings after a change to a
+ * thread's VSpace, which with the hypervisor extension is a G-stage table:
+ * under every VMID, as the kernel without the extension invalidates under
+ * every ASID at the same places. A guest's VS-stage translations do not
+ * depend on the G-stage tables and stay. */
+static inline void userVSpaceFence(void)
 {
-    /* translations are not tagged by seL4 ASID: see setVSpaceRoot */
     hfence_gvma_all();
 }
 
