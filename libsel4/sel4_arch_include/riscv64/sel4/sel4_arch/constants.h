@@ -40,9 +40,12 @@
 #define seL4_PageTableBits     12
 
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
-/* The root page table for stage2 translation is 16 KiB */
+/* A VSpace is a G-stage table. Its root (Sv39x4) is 16 KiB: two more bits of
+ * index than a page table, for 41 bits of guest-physical address. */
 #define seL4_S2RootPageTableBits    14
 #define seL4_VSpaceBits        seL4_S2RootPageTableBits
+#define seL4_VSpaceEntryBits   3
+#define seL4_VSpaceIndexBits   11
 #else
 #define seL4_VSpaceBits        seL4_PageTableBits
 #endif
@@ -61,6 +64,10 @@
 #endif
 
 #ifndef __ASSEMBLER__
+
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+SEL4_SIZE_SANITY(seL4_VSpaceEntryBits, seL4_VSpaceIndexBits, seL4_VSpaceBits);
+#endif
 
 typedef enum {
     seL4_VMFault_IP,
@@ -183,7 +190,13 @@ typedef enum {
 #endif /* __ASSEMBLER__ */
 
 /* (Deprecated) First address in the virtual address space that is not accessible to user level */
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+/* A thread's addresses are guest-physical (Sv39x4: 41 bits), less the last
+ * page as without the hypervisor extension */
+#define seL4_UserTop 0x000001fffffff000
+#else
 #define seL4_UserTop 0x0000003ffffff000
+#endif
 
 /* Last address in the virtual address space that is accessible to user level */
 #define seL4_UserVSpaceTop (seL4_UserTop - 1)

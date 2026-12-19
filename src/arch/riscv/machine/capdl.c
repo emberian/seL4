@@ -18,6 +18,15 @@ word_t get_tcb_sp(tcb_t *tcb)
 
 #ifdef CONFIG_PRINTING
 
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+/* index bits of a user table at a level (CONFIG_PT_LEVELS - 1 is the root:
+ * a G-stage root has seL4_VSpaceIndexBits) */
+#define PT_LEVEL_INDEX_BITS(level) \
+    ((level) == CONFIG_PT_LEVELS - 1 ? seL4_VSpaceIndexBits : PT_INDEX_BITS)
+#else
+#define PT_LEVEL_INDEX_BITS(level) PT_INDEX_BITS
+#endif
+
 static void obj_asidpool_print_attrs(cap_t asid_cap);
 static void obj_frame_print_attrs(paddr_t paddr);
 static void riscv_obj_pt_print_slots(pte_t *lvl1pt, pte_t *pt, int level);
@@ -59,8 +68,8 @@ static void riscv_cap_pt_print_slots(pte_t *upperPtSlot, word_t ptIndex, int lev
     word_t ptBitsLeft = PT_INDEX_BITS * level + seL4_PageBits;
 
     /* - 1 to avoid overflowing */
-    for (word_t i = 0; i < BIT(ptBitsLeft + PT_INDEX_BITS) - 1; i += (1 << (ptBitsLeft))) {
-        word_t ptSlotIndex = ((i >> ptBitsLeft) & MASK(PT_INDEX_BITS));
+    for (word_t i = 0; i < BIT(ptBitsLeft + PT_LEVEL_INDEX_BITS(level)) - 1; i += (1 << (ptBitsLeft))) {
+        word_t ptSlotIndex = ((i >> ptBitsLeft) & MASK(PT_LEVEL_INDEX_BITS(level)));
         pte_t *ptSlot = pt + ptSlotIndex;
         if (pte_ptr_get_valid(ptSlot)) {
             if (level) { /* pt */
@@ -73,8 +82,8 @@ static void riscv_cap_pt_print_slots(pte_t *upperPtSlot, word_t ptIndex, int lev
     }
     printf("}\n"); /* lvl1pt/pt */
 
-    for (word_t i = 0; i < BIT(ptBitsLeft + PT_INDEX_BITS) - 1; i += (1 << (ptBitsLeft))) {
-        word_t ptSlotIndex = ((i >> ptBitsLeft) & MASK(PT_INDEX_BITS));
+    for (word_t i = 0; i < BIT(ptBitsLeft + PT_LEVEL_INDEX_BITS(level)) - 1; i += (1 << (ptBitsLeft))) {
+        word_t ptSlotIndex = ((i >> ptBitsLeft) & MASK(PT_LEVEL_INDEX_BITS(level)));
         pte_t *ptSlot = pt + ptSlotIndex;
         if (pte_ptr_get_valid(ptSlot)) {
             if (level) { /* pt */
@@ -216,8 +225,8 @@ static void riscv_obj_pt_print_slots(pte_t *lvl1pt, pte_t *pt, int level)
 {
     word_t ptBitsLeft = PT_INDEX_BITS * level + seL4_PageBits;
 
-    for (word_t i = 0; i < BIT(ptBitsLeft + PT_INDEX_BITS); i += (1 << (ptBitsLeft))) {
-        word_t ptIndex = ((i >> ptBitsLeft) & MASK(PT_INDEX_BITS));
+    for (word_t i = 0; i < BIT(ptBitsLeft + PT_LEVEL_INDEX_BITS(level)); i += (1 << (ptBitsLeft))) {
+        word_t ptIndex = ((i >> ptBitsLeft) & MASK(PT_LEVEL_INDEX_BITS(level)));
         pte_t *ptSlot = pt + ptIndex;
         if (pte_ptr_get_valid(ptSlot)) {
             if (level) { /* pt */

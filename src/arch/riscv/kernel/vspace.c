@@ -639,7 +639,11 @@ lookupPTSlot_ret_t lookupPTSlot(pte_t *lvl1pt, vptr_t vptr)
      * or already exists, in ret.ptSlot. The following formulation is an invariant of
      * the loop: */
     ret.ptBitsLeft = PT_INDEX_BITS * level + seL4_PageBits;
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    ret.ptSlot = pt + GET_UPT_INDEX(vptr, 0);
+#else
     ret.ptSlot = pt + ((vptr >> ret.ptBitsLeft) & MASK(PT_INDEX_BITS));
+#endif
 
     while (isPTEPageTable(ret.ptSlot) && likely(0 < level)) {
         level--;
@@ -871,7 +875,11 @@ void unmapPageTable(asid_t asid, vptr_t vptr, pte_t *target_pt)
     pte_t *pt = find_ret.vspace_root;
 
     for (word_t i = 0; i < CONFIG_PT_LEVELS - 1 && pt != target_pt; i++) {
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+        ptSlot = pt + GET_UPT_INDEX(vptr, i);
+#else
         ptSlot = pt + RISCV_GET_PT_INDEX(vptr, i);
+#endif
         if (unlikely(!isPTEPageTable(ptSlot))) {
             /* couldn't find it */
             return;

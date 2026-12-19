@@ -29,8 +29,14 @@ block frame_cap {
     field       capFSize            2
     field       capFVMRights        2
     field       capFIsDevice        1
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    -- a guest-physical address of up to 41 bits (Sv39x4), not sign-extended
+    padding                         13
+    field       capFMappedAddress   41
+#else
     padding                         15
     field_high  capFMappedAddress   39
+#endif
 }
 
 -- N-level page table
@@ -40,9 +46,16 @@ block page_table_cap {
     padding                         9
 
     field       capType             5
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+    padding                         17
+    field       capPTIsMapped       1
+    -- a guest-physical address of up to 41 bits (Sv39x4), not sign-extended
+    field       capPTMappedAddress  41
+#else
     padding                         19
     field       capPTIsMapped       1
     field_high  capPTMappedAddress  39
+#endif
 }
 
 -- Cap to the table of 2^6 ASID pools

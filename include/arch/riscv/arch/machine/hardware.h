@@ -60,6 +60,15 @@
 #define RISCV_GET_PT_INDEX(addr, n)  (((addr) >> RISCV_GET_LVL_PGSIZE_BITS(n)) & MASK(PT_INDEX_BITS))
 #define RISCV_GET_LVL_PGSIZE_BITS(n) (((PT_INDEX_BITS) * (((CONFIG_PT_LEVELS) - 1) - (n))) + seL4_PageBits)
 #define RISCV_GET_LVL_PGSIZE(n)      BIT(RISCV_GET_LVL_PGSIZE_BITS((n)))
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+/* The n-level index of a user (G-stage) table, as AArch64's GET_UPT_INDEX:
+ * the root (n = 0) has seL4_VSpaceIndexBits of index, the levels below it
+ * PT_INDEX_BITS. RISCV_GET_PT_INDEX stays the index of the kernel's own
+ * tables (kernel_root_pageTable is an Sv39 root of 512 entries). */
+#define UPT_LEVEL_SHIFT(n)           RISCV_GET_LVL_PGSIZE_BITS(n)
+#define UPT_INDEX_MASK(n)            ((n) == 0 ? seL4_VSpaceIndexBits : PT_INDEX_BITS)
+#define GET_UPT_INDEX(addr, n)       (((addr) >> UPT_LEVEL_SHIFT(n)) & MASK(UPT_INDEX_MASK(n)))
+#endif
 /*
  * These values are defined in RISC-V priv-1.10 manual, they represent the
  * exception codes saved in scause register (by the hardware) on traps.
