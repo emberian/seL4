@@ -167,6 +167,8 @@ typedef enum {
     seL4_VCPUReg_STVAL,
     seL4_VCPUReg_SIP,
     seL4_VCPUReg_SATP,
+    seL4_VCPUReg_SCOUNTEREN,
+    seL4_VCPUReg_SENVCFG,
     seL4_VCPUReg_TIMER,
     seL4_VCPUReg_Num,
 } seL4_VCPUReg;

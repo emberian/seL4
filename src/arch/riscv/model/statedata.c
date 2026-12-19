@@ -31,6 +31,10 @@ SMP_STATE_DEFINE(core_map_t, coreMap);
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
 /* An Sv39x4 root with no valid entry: hgatp for a thread without a VSpace */
 pte_t riscvKSNullGStageRoot[BIT(seL4_VSpaceBits - seL4_PageTableEntryBits)] ALIGN_BSS(BIT(seL4_VSpaceBits));
+/* scounteren and senvcfg as the kernel found them at boot: what a thread
+ * without a vCPU runs with, as it would without the hypervisor extension */
+word_t riscvKSNativeSCounterEn;
+word_t riscvKSNativeSEnvCfg;
 UP_STATE_DEFINE(vcpu_t, *riscvHSCurVCPU);
 UP_STATE_DEFINE(bool_t, riscvHSVCPUActive);
 #endif

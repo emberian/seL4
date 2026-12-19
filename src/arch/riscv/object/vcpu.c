@@ -1,4 +1,9 @@
-
+/*
+ * Copyright 2025, UNSW
+ * Copyright 2026, ember arlynx
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ */
 
 #include <config.h>
 
@@ -7,286 +12,184 @@
 #include <arch/object/vcpu.h>
 #include <api/syscall.h>
 
-#define HIDELEG_USR_SOFT_INT       BIT(0)
-#define HIDELEG_SVC_SOFT_INT       BIT(1)
-#define HIDELEG_VS_SOFT_INT        BIT(2)
-#define HIDELEG_USR_TIMER_INT      BIT(4)
-#define HIDELEG_SVC_TIMER_INT      BIT(5)
-#define HIDELEG_VS_TIMER_INT       BIT(6)
-#define HIDELEG_USR_EXTERNAL_INT   BIT(8)
-#define HIDELEG_SVC_EXTERNAL_INT   BIT(9)
-#define HIDELEG_VS_EXTERNAL_INT    BIT(10)
-
-#define HIDELEG_VM  (HIDELEG_USR_SOFT_INT | HIDELEG_VS_SOFT_INT | HIDELEG_USR_TIMER_INT | \
-                     HIDELEG_VS_TIMER_INT | HIDELEG_USR_EXTERNAL_INT | HIDELEG_VS_EXTERNAL_INT)
-
-#define HEDELEG_INST_ADDR_MISALIGNED    BIT(0)
-#define HEDELEG_INST_ACCESS_FAULT       BIT(1)
-#define HEDELEG_ILLEGAL_INST            BIT(2)
-#define HEDELEG_BREAKPOINT              BIT(3)
-#define HEDELEG_LD_ADDR_MISALIGNED      BIT(4)
-#define HEDELEG_LD_ACCESS_FAULT         BIT(5)
-#define HEDELEG_ST_AMO_ADDR_MISALIGEND  BIT(6)
-#define HEDELEG_ST_AMO_ACCESS_FAULT     BIT(7)
-#define HEDELEG_ECALL_USR               BIT(8)
-#define HEDELEG_ECALL_SVC               BIT(9)
-#define HEDELEG_INST_PAGE_FAULT         BIT(12)
-#define HEDELEG_LD_PAGE_FAULT           BIT(13)
-#define HEDELEG_ST_AMO_PAGE_FAULT       BIT(15)
-
-#define HEDELEG_VM   (HEDELEG_INST_ADDR_MISALIGNED | HEDELEG_INST_ACCESS_FAULT | \
-                      HEDELEG_ILLEGAL_INST | HEDELEG_BREAKPOINT | HEDELEG_LD_ADDR_MISALIGNED | \
-                      HEDELEG_LD_ACCESS_FAULT | HEDELEG_ST_AMO_ADDR_MISALIGEND | \
-                      HEDELEG_ST_AMO_ACCESS_FAULT | HEDELEG_LD_ACCESS_FAULT | \
-                      HEDELEG_ECALL_USR | HEDELEG_ECALL_SVC | HEDELEG_INST_PAGE_FAULT | \
-                      HEDELEG_LD_PAGE_FAULT | HEDELEG_ST_AMO_PAGE_FAULT)
-
-#define SSTATUS_SPRV_BIT    (8)
-
-#define DEFAULT_BSSTATUS    0
+/*
+ * The vCPU state machine follows the AArch64 hypervisor configuration's
+ * (src/arch/arm/object/vcpu.c): riscvHSCurVCPU is the vCPU whose state the
+ * hardware holds or last held, riscvHSVCPUActive whether it is loaded.
+ *
+ * Invariant: when no vCPU is active, the VS-level CSRs, hedeleg, hideleg,
+ * hie and hvip hold the native state of vcpu_native(), which is what a
+ * thread without a vCPU runs with. A vCPU is loaded only from the native
+ * state, so a register write the hardware ignores (a WARL field) leaves
+ * the native value, never another guest's.
+ */
 
 static word_t vcpu_hw_read_reg(word_t reg_index)
 {
-    word_t reg = 0;
     switch (reg_index) {
-        case seL4_VCPUReg_SSTATUS:
-            reg = read_vsstatus();
-            break;
-        case seL4_VCPUReg_SIE:
-            reg = read_hie();
-            reg >>= 1;
-            break;
-        case seL4_VCPUReg_STVEC:
-            reg = read_vstvec();
-            break;
-        case seL4_VCPUReg_SSCRATCH:
-            reg = read_vsscratch();
-            break;
-        case seL4_VCPUReg_SEPC:
-            reg = read_vsepc();
-            break;
-        case seL4_VCPUReg_SCAUSE:
-            reg = read_vscause();
-            break;
-        case seL4_VCPUReg_STVAL:
-            reg = read_vstval();
-            break;
-        case seL4_VCPUReg_SIP:
-            reg = read_hvip();
-            reg >>= 1;
-            break;
-        case seL4_VCPUReg_SATP:
-            reg = read_vsatp();
-            break;
-        default:
-            fail("RISCV/HE: Invalid register index");
+    case seL4_VCPUReg_SSTATUS:
+        return read_vsstatus();
+    case seL4_VCPUReg_SIE:
+        return read_vsie();
+    case seL4_VCPUReg_STVEC:
+        return read_vstvec();
+    case seL4_VCPUReg_SSCRATCH:
+        return read_vsscratch();
+    case seL4_VCPUReg_SEPC:
+        return read_vsepc();
+    case seL4_VCPUReg_SCAUSE:
+        return read_vscause();
+    case seL4_VCPUReg_STVAL:
+        return read_vstval();
+    case seL4_VCPUReg_SIP:
+        /* the interrupts the VMM has made pending, in the guest's bit
+         * positions; a guest clearing its SSIP clears hvip.VSSIP */
+        return (read_hvip() & HIP_VS_MASK) >> 1;
+    case seL4_VCPUReg_SATP:
+        return read_vsatp();
+    case seL4_VCPUReg_SCOUNTEREN:
+        return read_scounteren();
+    case seL4_VCPUReg_SENVCFG:
+        return read_senvcfg();
+    default:
+        fail("RISCV/HYP: register without a hardware copy");
     }
-    return reg;
 }
 
 static void vcpu_hw_write_reg(word_t reg_index, word_t reg)
 {
     switch (reg_index) {
-        case seL4_VCPUReg_SSTATUS:
-            write_vsstatus(reg);
-            break;
-        case seL4_VCPUReg_SIE:
-            write_hie(reg << 1);
-            break;
-        case seL4_VCPUReg_STVEC:
-            write_vstvec(reg);
-            break;
-        case seL4_VCPUReg_SSCRATCH:
-            write_vsscratch(reg);
-            break;
-        case seL4_VCPUReg_SEPC:
-            write_vsepc(reg);
-            break;
-        case seL4_VCPUReg_SCAUSE:
-            write_vscause(reg);
-            break;
-        case seL4_VCPUReg_STVAL:
-            write_vstval(reg);
-            break;
-        case seL4_VCPUReg_SIP:
-            write_hvip(reg << 1);
-            break;
-        case seL4_VCPUReg_SATP:
-            write_vsatp(reg);
-            break;
-        default:
-            fail("RISCV/HE: Invalid register index");
+    case seL4_VCPUReg_SSTATUS:
+        write_vsstatus(reg);
+        break;
+    case seL4_VCPUReg_SIE:
+        write_vsie(reg);
+        break;
+    case seL4_VCPUReg_STVEC:
+        write_vstvec(reg);
+        break;
+    case seL4_VCPUReg_SSCRATCH:
+        write_vsscratch(reg);
+        break;
+    case seL4_VCPUReg_SEPC:
+        write_vsepc(reg);
+        break;
+    case seL4_VCPUReg_SCAUSE:
+        write_vscause(reg);
+        break;
+    case seL4_VCPUReg_STVAL:
+        write_vstval(reg);
+        break;
+    case seL4_VCPUReg_SIP:
+        write_hvip((reg << 1) & HIP_VS_MASK);
+        break;
+    case seL4_VCPUReg_SATP:
+        write_vsatp(reg);
+        break;
+    case seL4_VCPUReg_SCOUNTEREN:
+        write_scounteren(reg);
+        break;
+    case seL4_VCPUReg_SENVCFG:
+        write_senvcfg(reg);
+        break;
+    default:
+        fail("RISCV/HYP: register without a hardware copy");
     }
-    return;
 }
 
-
-static inline void vcpu_save_reg(vcpu_t *vcpu, word_t reg)
+/* The registers held in hardware while a vCPU is loaded: the range
+ * seL4_VCPUReg_SSTATUS .. seL4_VCPUReg_SENVCFG. */
+static inline bool_t vcpu_reg_in_hardware(word_t field)
 {
-    if (reg >= seL4_VCPUReg_Num || vcpu == NULL) {
-        fail("RISCV/HYP: Invalid register index or NULL VCPU");
-        return;
-    }
-    vcpu->regs[reg] = vcpu_hw_read_reg(reg);
+    return field <= seL4_VCPUReg_SENVCFG;
 }
 
 static inline void vcpu_save_reg_range(vcpu_t *vcpu, word_t start, word_t end)
 {
     for (word_t i = start; i <= end; i++) {
-        vcpu_save_reg(vcpu, i);
+        vcpu->regs[i] = vcpu_hw_read_reg(i);
     }
-}
-
-static inline void vcpu_restore_reg(vcpu_t *vcpu, word_t reg)
-{
-    if (reg >= seL4_VCPUReg_Num || vcpu == NULL) {
-        fail("RISCV/HYP: Invalid register index or NULL VCPU");
-        return;
-    }
-    vcpu_hw_write_reg(reg, vcpu->regs[reg]);
 }
 
 static inline void vcpu_restore_reg_range(vcpu_t *vcpu, word_t start, word_t end)
 {
     for (word_t i = start; i <= end; i++) {
-        vcpu_restore_reg(vcpu, i);
+        vcpu_hw_write_reg(i, vcpu->regs[i]);
     }
 }
 
-static inline word_t vcpu_read_reg(vcpu_t *vcpu, word_t reg)
+static void vcpu_native(void)
 {
-    if (reg >= seL4_VCPUReg_Num || vcpu == NULL) {
-        fail("RISCV/HYP: Invalid register index or NULL VCPU");
-        return 0;
-    }
-    return vcpu->regs[reg];
-}
-
-static inline void vcpu_write_reg(vcpu_t *vcpu, word_t reg, word_t value)
-{
-    if (reg >= seL4_VCPUReg_Num || vcpu == NULL) {
-        fail("RISCV/HYP: Invalid register index or NULL VCPU");
-        return;
-    }
-    vcpu->regs[reg] = value;
-}
-
-static inline void vcpu_native(void)
-{
-    // disble exception delegate
     write_hedeleg(0);
-
-    // disable interrupt delegate
     write_hideleg(0);
+    write_hie(0);
     write_hvip(0);
 
+#ifdef CONFIG_HAVE_FPU
     /* With V=1 both vsstatus.FS and sstatus.FS gate the FPU; a thread
      * without a vCPU is gated by its own sstatus.FS alone. */
     write_vsstatus(SSTATUS_FS_INITIAL);
+#else
+    write_vsstatus(0);
+#endif
     write_vstvec(0);
     write_vsscratch(0);
     write_vsepc(0);
     write_vscause(0);
     write_vstval(0);
-
-    /* this disables stage-1 translation */
+    /* Bare: no VS-stage, so a native thread's addresses are guest-physical */
     write_vsatp(0);
+    write_scounteren(riscvKSNativeSCounterEn);
+    write_senvcfg(riscvKSNativeSEnvCfg);
 }
 
 static void vcpu_enable(vcpu_t *vcpu)
 {
-    if (vcpu->init) {
-        vcpu->init = false;
-
-        /* Enable the SPRV bit so that the VCPU starts in S level.
-         * TODO:
-         * This should be handled better: user VMM should be able
-         * to set the bit rather than relying on the init.
-         */
-        word_t sstatus = getRegister(vcpu->vcpuTCB, SSTATUS);
-        sstatus |= BIT(SSTATUS_SPRV_BIT);
-        setRegister(vcpu->vcpuTCB, SSTATUS, sstatus);
-    }
-
-    /* Delegate exceptions */
-    word_t hedeleg = HEDELEG_VM;
-    write_hedeleg(hedeleg);
-    /* Delegate interrupts */
-    word_t hideleg = HIDELEG_VM;
-    write_hideleg(hideleg);
-
-    vcpu_restore_reg_range(vcpu, seL4_VCPUReg_SSTATUS, seL4_VCPUReg_SATP);
+    write_hedeleg(HEDELEG_VCPU);
+    /* before vsie and hvip: vsie holds only the interrupts hideleg delegates */
+    write_hideleg(HIDELEG_VCPU);
+    vcpu_restore_reg_range(vcpu, seL4_VCPUReg_SSTATUS, seL4_VCPUReg_SENVCFG);
 }
 
 static void vcpu_disable(vcpu_t *vcpu)
 {
     if (vcpu != NULL) {
-        vcpu_save_reg_range(vcpu, seL4_VCPUReg_SSTATUS, seL4_VCPUReg_SATP);
+        vcpu_save_reg_range(vcpu, seL4_VCPUReg_SSTATUS, seL4_VCPUReg_SENVCFG);
     }
-
     vcpu_native();
 }
 
-static void vcpu_save(vcpu_t *vcpu, bool_t active)
+BOOT_CODE void vcpu_boot_init(void)
 {
-    assert(vcpu);
-    /* If we aren't active then this state already got stored when
-     * we were disabled */
-    if (active) {
-        vcpu_save_reg_range(vcpu, seL4_VCPUReg_SSTATUS, seL4_VCPUReg_SATP);
-    }
+    write_hstatus(HSTATUS_BOOT);
+    write_hcounteren(HCOUNTEREN_BOOT);
+    riscvKSNativeSCounterEn = read_scounteren();
+    riscvKSNativeSEnvCfg = read_senvcfg();
+    vcpu_native();
+    ARCH_NODE_STATE(riscvHSCurVCPU) = NULL;
+    ARCH_NODE_STATE(riscvHSVCPUActive) = false;
 }
-
-static word_t readVCPUReg(vcpu_t *vcpu, word_t field)
-{
-    assert(vcpu);
-    return vcpu_read_reg(vcpu, field);
-}
-
-static void writeVCPUReg(vcpu_t *vcpu, word_t field, word_t value)
-{
-    assert(vcpu);
-#if CONFIG_RISCV_NUM_VTIMERS > 0
-    if (field == seL4_VCPUReg_TIMER) {
-        setVTimer(1, value);
-        return;
-    }
-#endif
-
-    return vcpu_write_reg(vcpu, field, value);
-}
-
-void vcpu_restore(vcpu_t *vcpu)
-{
-    assert(vcpu);
-
-    /* restore registers */
-    vcpu_restore_reg_range(vcpu, seL4_VCPUReg_SSTATUS, seL4_VCPUReg_SATP);
-    vcpu_enable(vcpu);
-}
-
 
 void vcpu_init(vcpu_t *vcpu)
 {
     vcpu->vcpuTCB = NULL;
-    for (int i = 0; i < seL4_VCPUReg_Num; i++) {
+    for (word_t i = 0; i < seL4_VCPUReg_Num; i++) {
         vcpu->regs[i] = 0;
     }
-    vcpu->init = true;
 }
 
 void vcpu_switch(vcpu_t *new)
 {
     if (likely(ARCH_NODE_STATE(riscvHSCurVCPU) != new)) {
         if (unlikely(new != NULL)) {
-            if (unlikely(ARCH_NODE_STATE(riscvHSCurVCPU) != NULL)) {
-                vcpu_save(ARCH_NODE_STATE(riscvHSCurVCPU), ARCH_NODE_STATE(riscvHSVCPUActive));
+            if (unlikely(ARCH_NODE_STATE(riscvHSVCPUActive))) {
+                vcpu_disable(ARCH_NODE_STATE(riscvHSCurVCPU));
             }
-            vcpu_restore(new);
+            vcpu_enable(new);
             ARCH_NODE_STATE(riscvHSCurVCPU) = new;
             ARCH_NODE_STATE(riscvHSVCPUActive) = true;
         } else if (unlikely(ARCH_NODE_STATE(riscvHSVCPUActive))) {
-            /* leave the current VCPU state loaded, but disable vgic and mmu */
+            /* keep riscvHSCurVCPU, its state saved, the hardware native */
             vcpu_disable(ARCH_NODE_STATE(riscvHSCurVCPU));
             ARCH_NODE_STATE(riscvHSVCPUActive) = false;
         }
@@ -322,6 +225,12 @@ void associateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb)
     }
     tcb->tcbArch.tcbVCPU = vcpu;
     vcpu->vcpuTCB = tcb;
+    /* A bound thread resumes its guest in VS-mode: binding a vCPU is how the
+     * VMM starts or resets a guest hart. */
+    setRegister(tcb, SSTATUS, getRegister(tcb, SSTATUS) | SSTATUS_SPP);
+    if (tcb == NODE_STATE(ksCurThread)) {
+        vcpu_switch(vcpu);
+    }
 }
 
 void dissociateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb)
@@ -334,8 +243,37 @@ void dissociateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb)
     }
     tcb->tcbArch.tcbVCPU = NULL;
     vcpu->vcpuTCB = NULL;
+    /* A thread without a vCPU runs in VU-mode only. */
+    setRegister(tcb, SSTATUS, getRegister(tcb, SSTATUS) & ~SSTATUS_SPP);
+}
 
-    /* TODO sanitise the control registers */
+static word_t readVCPUReg(vcpu_t *vcpu, word_t field)
+{
+    if (ARCH_NODE_STATE(riscvHSCurVCPU) == vcpu && ARCH_NODE_STATE(riscvHSVCPUActive) &&
+        vcpu_reg_in_hardware(field)) {
+        return vcpu_hw_read_reg(field);
+    }
+    return vcpu->regs[field];
+}
+
+static void writeVCPUReg(vcpu_t *vcpu, word_t field, word_t value)
+{
+    /* SIE and SIP hold the VS-level interrupts only, in the guest's bit
+     * positions; the saved copy is what the hardware would hold. */
+    if (field == seL4_VCPUReg_SIE || field == seL4_VCPUReg_SIP) {
+        value = value & (HIP_VS_MASK >> 1);
+    }
+#if CONFIG_RISCV_NUM_VTIMERS > 0
+    if (field == seL4_VCPUReg_TIMER) {
+        setVTimer(1, value);
+    }
+#endif
+    if (ARCH_NODE_STATE(riscvHSCurVCPU) == vcpu && ARCH_NODE_STATE(riscvHSVCPUActive) &&
+        vcpu_reg_in_hardware(field)) {
+        vcpu_hw_write_reg(field, value);
+    } else {
+        vcpu->regs[field] = value;
+    }
 }
 
 exception_t invokeVCPUWriteReg(vcpu_t *vcpu, word_t field, word_t value)
@@ -403,6 +341,33 @@ exception_t decodeVCPUReadReg(cap_t cap, unsigned int length, bool_t call, word_
     return invokeVCPUReadReg(VCPU_PTR(cap_vcpu_cap_get_capVCPUPtr(cap)), field, call);
 }
 
+exception_t invokeVCPUSetTCB(vcpu_t *vcpu, tcb_t *tcb)
+{
+    associateVCPUTCB(vcpu, tcb);
+
+    return EXCEPTION_NONE;
+}
+
+exception_t decodeVCPUSetTCB(cap_t cap, extra_caps_t extraCaps)
+{
+    cap_t tcbCap;
+    if (extraCaps.excaprefs[0] == NULL) {
+        userError("VCPU SetTCB: Truncated message.");
+        current_syscall_error.type = seL4_TruncatedMessage;
+        return EXCEPTION_SYSCALL_ERROR;
+    }
+    tcbCap = extraCaps.excaprefs[0]->cap;
+
+    if (cap_get_capType(tcbCap) != cap_thread_cap) {
+        userError("TCB cap is not a TCB cap.");
+        current_syscall_error.type = seL4_IllegalOperation;
+        return EXCEPTION_SYSCALL_ERROR;
+    }
+
+    setThreadState(NODE_STATE(ksCurThread), ThreadState_Restart);
+    return invokeVCPUSetTCB(VCPU_PTR(cap_vcpu_cap_get_capVCPUPtr(cap)), TCB_PTR(cap_thread_cap_get_capTCBPtr(tcbCap)));
+}
+
 exception_t decodeRISCVVCPUInvocation(
     word_t label,
     unsigned int length,
@@ -427,43 +392,6 @@ exception_t decodeRISCVVCPUInvocation(
     }
 }
 
-exception_t decodeVCPUSetTCB(cap_t cap, extra_caps_t extraCaps)
-{
-    cap_t tcbCap;
-    if (extraCaps.excaprefs[0] == NULL) {
-        userError("VCPU SetTCB: Truncated message.");
-        current_syscall_error.type = seL4_TruncatedMessage;
-        return EXCEPTION_SYSCALL_ERROR;
-    }
-    tcbCap = extraCaps.excaprefs[0]->cap;
-
-    if (cap_get_capType(tcbCap) != cap_thread_cap) {
-        userError("TCB cap is not a TCB cap.");
-        current_syscall_error.type = seL4_IllegalOperation;
-        return EXCEPTION_SYSCALL_ERROR;
-    }
-
-    setThreadState(NODE_STATE(ksCurThread), ThreadState_Restart);
-    return invokeVCPUSetTCB(VCPU_PTR(cap_vcpu_cap_get_capVCPUPtr(cap)), TCB_PTR(cap_thread_cap_get_capTCBPtr(tcbCap)));
-}
-
-exception_t invokeVCPUSetTCB(vcpu_t *vcpu, tcb_t *tcb)
-{
-    associateVCPUTCB(vcpu, tcb);
-
-    return EXCEPTION_NONE;
-}
-
-
-BOOT_CODE void vcpu_boot_init(void)
-{
-    vcpu_native();
-    ARCH_NODE_STATE(riscvHSCurVCPU) = NULL;
-    ARCH_NODE_STATE(riscvHSVCPUActive) = false;
-    /* enable access to cycle and time counters */
-    write_hcounteren(1 | 2 | 4);
-}
-
 void handleVCPUFault(word_t cause)
 {
     MCS_DO_IF_BUDGET({
@@ -483,4 +411,4 @@ void handleVCPUFault(word_t cause)
     activateThread();
 }
 
-#endif
+#endif /* CONFIG_RISCV_HYPERVISOR_SUPPORT */

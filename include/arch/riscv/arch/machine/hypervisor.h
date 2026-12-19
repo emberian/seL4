@@ -1,0 +1,302 @@
+/*
+ * Copyright 2026, ember arlynx
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ */
+
+/*
+ * The machine interface of the RISC-V hypervisor extension (H, v1.0): every
+ * CSR access and privileged instruction that the kernel executes only with
+ * CONFIG_RISCV_HYPERVISOR_SUPPORT is defined here and nowhere else. Kernel
+ * code reaches the hardware through these functions only.
+ *
+ * Included from arch/machine.h; not to be included directly.
+ */
+
+#pragma once
+
+#include <config.h>
+
+#ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+
+#ifdef ENABLE_SMP_SUPPORT
+/* Remote G-stage fences (SBI RFENCE remote_hfence_gvma) and per-hart vCPU
+ * state are not implemented. */
+#error "RISC-V hypervisor support is uniprocessor only"
+#endif
+
+/* CSR numbers */
+#define CSR_HSTATUS     0x600
+#define CSR_HEDELEG     0x602
+#define CSR_HIDELEG     0x603
+#define CSR_HIE         0x604
+#define CSR_HCOUNTEREN  0x606
+#define CSR_HTVAL       0x643
+#define CSR_HVIP        0x645
+#define CSR_HTINST      0x64A
+#define CSR_HGATP       0x680
+#define CSR_SCOUNTEREN  0x106
+#define CSR_SENVCFG     0x10A
+#define CSR_VSSTATUS    0x200
+#define CSR_VSIE        0x204
+#define CSR_VSTVEC      0x205
+#define CSR_VSSCRATCH   0x240
+#define CSR_VSEPC       0x241
+#define CSR_VSCAUSE     0x242
+#define CSR_VSTVAL      0x243
+#define CSR_VSATP       0x280
+
+/* hstatus. SPV: the virtualisation mode an SRET returns to (set for every
+ * user thread, clear for the idle thread). VTW: a guest's WFI raises a
+ * virtual-instruction exception (to its VMM) rather than stalling the hart.
+ * VTSR and VTVM stay clear: SRET, SFENCE.VMA and satp are the guest's own.
+ * HU stays clear: no thread uses hypervisor instructions from U-mode.
+ * VSXL: VS-mode is 64-bit. */
+#define HSTATUS_SPV         BIT(7)
+#define HSTATUS_VTW         BIT(21)
+#define HSTATUS_VSXL_SHIFT  32
+#define HSTATUS_VSXL_64     2ul
+#define HSTATUS_BOOT        (HSTATUS_VTW | (HSTATUS_VSXL_64 << HSTATUS_VSXL_SHIFT))
+
+/* The VS-level interrupts: bits of hie, hip, hvip and hideleg. In the
+ * guest's own view (vsie, vsip) each is one bit lower (SSIE/STIE/SEIE). */
+#define HIP_VSSIP   BIT(2)
+#define HIP_VSTIP   BIT(6)
+#define HIP_VSEIP   BIT(10)
+#define HIP_VS_MASK (HIP_VSSIP | HIP_VSTIP | HIP_VSEIP)
+
+/* hedeleg while a vCPU is loaded: the synchronous exceptions a guest takes
+ * itself, as a hart without a hypervisor would deliver them to its
+ * supervisor: misaligned fetch, fetch/load/store access faults, illegal
+ * instruction, breakpoint, misaligned load/store, ecall from VU-mode and the
+ * VS-stage page faults. Everything else (VS-mode ecall, guest-page faults,
+ * virtual instruction) comes to the kernel and from it to the VMM. While a
+ * thread without a vCPU runs, hedeleg and hideleg are zero. */
+#define HEDELEG_VCPU    (BIT(0) | BIT(1) | BIT(2) | BIT(3) | BIT(4) | BIT(5) | \
+                         BIT(6) | BIT(7) | BIT(8) | BIT(12) | BIT(13) | BIT(15))
+/* hideleg while a vCPU is loaded: the VS-level interrupts. */
+#define HIDELEG_VCPU    HIP_VS_MASK
+
+/* hcounteren: cycle, time and instret readable with V=1 (in VU-mode also
+ * gated by scounteren, the guest's or, for a thread without a vCPU, the
+ * value the kernel found at boot); no hpmcounter. */
+#define HCOUNTEREN_BOOT (BIT(0) | BIT(1) | BIT(2))
+
+static inline word_t read_hstatus(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_HSTATUS) : "=r"(r));
+    return r;
+}
+
+static inline void write_hstatus(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_HSTATUS)", %0" :: "r"(v));
+}
+
+static inline void hstatus_set(word_t bits)
+{
+    asm volatile("csrs "STRINGIFY(CSR_HSTATUS)", %0" :: "r"(bits));
+}
+
+static inline void hstatus_clear(word_t bits)
+{
+    asm volatile("csrc "STRINGIFY(CSR_HSTATUS)", %0" :: "r"(bits));
+}
+
+static inline void write_hedeleg(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_HEDELEG)", %0" :: "r"(v));
+}
+
+static inline void write_hideleg(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_HIDELEG)", %0" :: "r"(v));
+}
+
+static inline void write_hie(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_HIE)", %0" :: "r"(v));
+}
+
+static inline void write_hcounteren(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_HCOUNTEREN)", %0" :: "r"(v));
+}
+
+static inline word_t read_htval(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_HTVAL) : "=r"(r));
+    return r;
+}
+
+static inline word_t read_hvip(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_HVIP) : "=r"(r));
+    return r;
+}
+
+static inline void write_hvip(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_HVIP)", %0" :: "r"(v));
+}
+
+static inline word_t read_htinst(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_HTINST) : "=r"(r));
+    return r;
+}
+
+static inline void write_hgatp(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_HGATP)", %0" :: "r"(v));
+}
+
+static inline word_t read_vsstatus(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_VSSTATUS) : "=r"(r));
+    return r;
+}
+
+static inline void write_vsstatus(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_VSSTATUS)", %0" :: "r"(v));
+}
+
+static inline word_t read_vsie(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_VSIE) : "=r"(r));
+    return r;
+}
+
+static inline void write_vsie(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_VSIE)", %0" :: "r"(v));
+}
+
+static inline word_t read_vstvec(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_VSTVEC) : "=r"(r));
+    return r;
+}
+
+static inline void write_vstvec(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_VSTVEC)", %0" :: "r"(v));
+}
+
+static inline word_t read_vsscratch(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_VSSCRATCH) : "=r"(r));
+    return r;
+}
+
+static inline void write_vsscratch(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_VSSCRATCH)", %0" :: "r"(v));
+}
+
+static inline word_t read_vsepc(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_VSEPC) : "=r"(r));
+    return r;
+}
+
+static inline void write_vsepc(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_VSEPC)", %0" :: "r"(v));
+}
+
+static inline word_t read_vscause(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_VSCAUSE) : "=r"(r));
+    return r;
+}
+
+static inline void write_vscause(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_VSCAUSE)", %0" :: "r"(v));
+}
+
+static inline word_t read_vstval(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_VSTVAL) : "=r"(r));
+    return r;
+}
+
+static inline void write_vstval(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_VSTVAL)", %0" :: "r"(v));
+}
+
+static inline word_t read_vsatp(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_VSATP) : "=r"(r));
+    return r;
+}
+
+static inline void write_vsatp(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_VSATP)", %0" :: "r"(v));
+}
+
+/* scounteren and senvcfg have no VS-level copy: with V=1 the guest's
+ * accesses reach these registers, so they are per-vCPU state. */
+static inline word_t read_scounteren(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_SCOUNTEREN) : "=r"(r));
+    return r;
+}
+
+static inline void write_scounteren(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_SCOUNTEREN)", %0" :: "r"(v));
+}
+
+static inline word_t read_senvcfg(void)
+{
+    word_t r;
+    asm volatile("csrr %0, "STRINGIFY(CSR_SENVCFG) : "=r"(r));
+    return r;
+}
+
+static inline void write_senvcfg(word_t v)
+{
+    asm volatile("csrw "STRINGIFY(CSR_SENVCFG)", %0" :: "r"(v));
+}
+
+/* Invalidate all G-stage (and combined VS+G) translations of every VMID.
+ * HFENCE.GVMA orders this hart's earlier stores before its later implicit
+ * G-stage reads. */
+static inline void hfence_gvma_all(void)
+{
+    asm volatile("hfence.gvma x0, x0" ::: "memory");
+}
+
+/* Order and invalidate translations of user mappings after a change to a
+ * thread's VSpace, which with the hypervisor extension is a G-stage table,
+ * cached under hgatp. */
+static inline void userVSpaceFence(void)
+{
+    hfence_gvma_all();
+}
+
+static inline void userASIDFlush(asid_t asid)
+{
+    /* setVSpaceRoot flushes on every hgatp write, so VMIDs are not relied on */
+    hfence_gvma_all();
+}
+
+#endif /* CONFIG_RISCV_HYPERVISOR_SUPPORT */

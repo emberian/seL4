@@ -9,10 +9,12 @@
 #include <api/failures.h>
 #include <linker.h>
 
+/* A vCPU is the VS-level state of one guest hart. The guest's privilege
+ * (VS or VU) is the bound thread's sstatus.SPP, part of the TCB like the
+ * guest's integer registers. */
 struct vcpu {
     struct tcb *vcpuTCB;
     word_t regs[seL4_VCPUReg_Num];
-    bool_t init;
 };
 
 typedef struct vcpu vcpu_t;
@@ -22,7 +24,7 @@ BOOT_CODE void vcpu_boot_init(void);
 void vcpu_init(vcpu_t *vcpu);
 void vcpu_finalise(vcpu_t *vcpu);
 void associateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb);
-void dissociateVCPUTCB(vcpu_t *vpcu, tcb_t *tcb);
+void dissociateVCPUTCB(vcpu_t *vcpu, tcb_t *tcb);
 
 exception_t decodeRISCVVCPUInvocation(
     word_t label,
@@ -34,8 +36,7 @@ exception_t decodeRISCVVCPUInvocation(
     word_t *buffer
 );
 
-void vcpu_restore(vcpu_t *cpu);
-void vcpu_switch(vcpu_t *cpu);
+void vcpu_switch(vcpu_t *new);
 
 exception_t decodeVCPUWriteReg(cap_t cap, unsigned int length, word_t *buffer);
 exception_t decodeVCPUReadReg(cap_t cap, unsigned int length, bool_t call, word_t *buffer);

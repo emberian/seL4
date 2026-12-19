@@ -32,6 +32,8 @@ extern asid_pool_t *riscvKSASIDTable[nASIDPools];
 /* Kernel Page Tables */
 extern pte_t kernel_root_pageTable[BIT(PT_INDEX_BITS)] VISIBLE;
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
+extern word_t riscvKSNativeSCounterEn;
+extern word_t riscvKSNativeSEnvCfg;
 extern pte_t riscvKSNullGStageRoot[BIT(seL4_VSpaceBits - seL4_PageTableEntryBits)];
 #endif
 
