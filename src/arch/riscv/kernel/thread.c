@@ -19,6 +19,7 @@ void Arch_switchToThread(tcb_t *tcb)
 {
 #ifdef CONFIG_RISCV_HYPERVISOR_SUPPORT
     hstatus_set(HSTATUS_SPV);
+    vcpu_switch(tcb->tcbArch.tcbVCPU);
 #endif
     setVMRoot(tcb);
 }

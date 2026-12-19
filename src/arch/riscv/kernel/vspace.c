@@ -965,8 +965,6 @@ void setVMRoot(tcb_t *tcb)
 
     threadRoot = TCB_PTR_CTE_PTR(tcb, tcbVTable)->cap;
 
-    vcpu_switch(tcb->tcbArch.tcbVCPU);
-
     /* Without a valid VSpace: an empty G-stage root, on which every
      * guest-physical access faults. VMID 0 is never allocated to a real
      * VSpace (see findFreeVMID()), so the empty root can be installed under
